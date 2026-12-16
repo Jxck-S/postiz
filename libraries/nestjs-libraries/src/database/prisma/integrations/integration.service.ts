@@ -83,6 +83,38 @@ export class IntegrationService {
     return this._integrationRepository.setTimes(orgId, integrationId, times);
   }
 
+  // The settings a provider declares for every channel (defaultAdditionalSettings)
+  // merged with what the channel stored: the stored value wins, and a setting
+  // added later shows up on channels connected before it existed
+  mergeAdditionalSettings(
+    defaults: { title: string; value: any }[] | undefined,
+    stored: string | null | undefined
+  ): string {
+    if (!defaults?.length) {
+      return stored || '[]';
+    }
+
+    let saved: any[] = [];
+    try {
+      const parsed = JSON.parse(stored || '[]');
+      saved = Array.isArray(parsed) ? parsed : [];
+    } catch {
+      saved = [];
+    }
+
+    return JSON.stringify([
+      ...defaults.map((setting) => {
+        const found = saved.find((item) => item?.title === setting.title);
+        return found && typeof found.value === typeof setting.value
+          ? { ...setting, value: found.value }
+          : setting;
+      }),
+      ...saved.filter(
+        (item) => !defaults.some((setting) => setting.title === item?.title)
+      ),
+    ]);
+  }
+
   updateProviderSettings(org: string, id: string, additionalSettings: string) {
     return this._integrationRepository.updateProviderSettings(
       org,
@@ -100,7 +132,8 @@ export class IntegrationService {
       | {
           title: string;
           description: string;
-          type: 'checkbox' | 'text' | 'textarea';
+          type: 'checkbox' | 'text' | 'textarea' | 'select';
+          options?: { label: string; value: string }[];
           value: any;
           regex?: string;
         }[]

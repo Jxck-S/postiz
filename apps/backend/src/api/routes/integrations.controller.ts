@@ -167,7 +167,10 @@ export class IntegrationsController {
             changeNickName: !!findIntegration?.changeNickname,
             analyticsDays: findIntegration?.analyticsDays?.() || [],
             customer: p.customer,
-            additionalSettings: p.additionalSettings || '[]',
+            additionalSettings: this._integrationService.mergeAdditionalSettings(
+              findIntegration.defaultAdditionalSettings?.(),
+              p.additionalSettings
+            ),
             // the automation actions this channel's permissions allow
             automations: this._automationService.channelActions(p),
             // what a reconnect would add to this channel
@@ -186,6 +189,30 @@ export class IntegrationsController {
   ) {
     if (typeof body !== 'string') {
       throw new Error('Invalid body');
+    }
+
+    const integration = await this._integrationService.getIntegrationById(
+      org.id,
+      id
+    );
+    if (!integration) {
+      throw new Error('Invalid integration');
+    }
+
+    const provider = this._integrationManager.getSocialIntegration(
+      integration.providerIdentifier
+    );
+    if (provider?.validateAdditionalSettings) {
+      let settings: any[] = [];
+      try {
+        settings = JSON.parse(body);
+      } catch {
+        throw new Error('Invalid body');
+      }
+      const error = await provider.validateAdditionalSettings(settings);
+      if (error) {
+        throw new Error(error);
+      }
     }
 
     await this._integrationService.updateProviderSettings(org.id, id, body);
