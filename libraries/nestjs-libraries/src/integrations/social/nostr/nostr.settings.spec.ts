@@ -194,7 +194,9 @@ describe('keys', () => {
     expect(parseSecretKey('')).toHaveProperty('error');
     expect(parseSecretKey('abcd')).toHaveProperty('error');
     expect(parseSecretKey('zz'.repeat(32))).toHaveProperty('error');
-    expect(parseSecretKey(nip19.nsecEncode(sk).slice(0, -1) + 'q')).toHaveProperty('error');
+    // flip the last character to a different one, so the checksum breaks
+    const nsec = nip19.nsecEncode(sk);
+    expect(parseSecretKey(nsec.slice(0, -1) + (nsec.endsWith('q') ? 'p' : 'q'))).toHaveProperty('error');
     expect(parseSecretKey(nip19.npubEncode(pk))).toHaveProperty('error');
   });
 });
