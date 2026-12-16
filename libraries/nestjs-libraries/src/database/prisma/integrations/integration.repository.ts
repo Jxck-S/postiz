@@ -462,7 +462,8 @@ export class IntegrationRepository {
       | {
           title: string;
           description: string;
-          type: 'checkbox' | 'text' | 'textarea';
+          type: 'checkbox' | 'text' | 'textarea' | 'select';
+          options?: { label: string; value: string }[];
           value: any;
           regex?: string;
         }[]
