@@ -59,13 +59,13 @@ const LIST_MODES = [
 // Shown by the settings modal for every Nostr channel, also for channels that
 // were connected before these settings existed (the stored values win). The
 // defaults reproduce the behaviour from before: the server relay list, media
-// links to this instance, nothing published, nothing deleted.
+// links to this instance, nothing published.
 export function nostrDefaultAdditionalSettings() {
   return [
     {
       title: SETTING.relayMode,
       description:
-        'Where this channel publishes: its own list, the write relays of its NIP-65 relay list (kind 10002), or both.',
+        'Where this channel publishes: its own list, the write relays of its NIP-65 relay list (kind 10002, looked up again every few minutes), or both.',
       type: 'select' as const,
       options: LIST_MODES,
       value: 'own',
@@ -80,21 +80,21 @@ export function nostrDefaultAdditionalSettings() {
     {
       title: SETTING.publishRelayList,
       description:
-        'On the next post, publish the own relays as the NIP-65 relay list, merged with the one already published.',
+        'When saved, publish the own relays once as the NIP-65 relay list (kind 10002), merged into the list already published. Switches itself off afterwards.',
       type: 'checkbox' as const,
       value: false,
     },
     {
       title: SETTING.replaceRelayList,
       description:
-        'When publishing the relay list, replace the published list instead of merging into it.',
+        'With the toggle above: replace the published relay list with the own relays instead of merging. Other clients lose any relay not listed here.',
       type: 'checkbox' as const,
       value: false,
     },
     {
       title: SETTING.blossomMode,
       description:
-        'Which Blossom servers store media: own list, the server list of the account (kind 10063), or both.',
+        'Which Blossom servers store media: own list, the server list of the account (kind 10063, looked up again every few minutes), or both.',
       type: 'select' as const,
       options: LIST_MODES,
       value: 'own',
@@ -109,7 +109,7 @@ export function nostrDefaultAdditionalSettings() {
     {
       title: SETTING.mediaMode,
       description:
-        'Postiz only links media on this instance. Blossom only uploads to Blossom and deletes the Postiz copy after the post is published. Both keeps the Postiz copy as a fallback.',
+        'Postiz only links media on this server. Blossom only links the Blossom copy (a post fails if no server takes the file). Both links the Blossom copy with this server as a fallback. The Postiz copy is always kept.',
       type: 'select' as const,
       options: [
         { label: 'Postiz only', value: 'postiz' },
@@ -128,14 +128,14 @@ export function nostrDefaultAdditionalSettings() {
     {
       title: SETTING.publishBlossomList,
       description:
-        'On the next post, publish the own Blossom servers as the BUD-03 server list, merged with the one already published.',
+        'When saved, publish the own Blossom servers once as the server list (kind 10063), merged into the list already published. Switches itself off afterwards.',
       type: 'checkbox' as const,
       value: false,
     },
     {
       title: SETTING.replaceBlossomList,
       description:
-        'When publishing the Blossom server list, replace the published list instead of merging into it.',
+        'With the toggle above: replace the published server list with the own servers instead of merging.',
       type: 'checkbox' as const,
       value: false,
     },
