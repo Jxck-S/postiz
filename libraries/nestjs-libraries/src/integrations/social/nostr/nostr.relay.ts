@@ -2,6 +2,7 @@ import WebSocket from 'ws';
 import { finalizeEvent } from 'nostr-tools';
 import {
   bootstrapRelays,
+  normaliseRelayUrl,
   parseRelayListEvent,
   parseServerListEvent,
   pickNewestValid,
@@ -118,6 +119,12 @@ function session<T>(
       send(['AUTH', auth]);
       return true;
     };
+
+    // Node never resolves IP literals through `lookup`, so every URL is
+    // validated here again (scheme, credentials, blocked literal addresses)
+    if (!normaliseRelayUrl(url)) {
+      return end('Blocked or invalid relay URL');
+    }
 
     timer = setTimeout(() => end('timeout'), timeoutMs);
 

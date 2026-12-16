@@ -400,7 +400,16 @@ export function pickNewestValid(
     }
     let valid = false;
     try {
-      valid = verifyEvent(event as any);
+      // a plain copy: nostr-tools caches a verified result on the object
+      valid = verifyEvent({
+        id: event.id,
+        pubkey: event.pubkey,
+        created_at: event.created_at,
+        kind: event.kind,
+        tags: event.tags,
+        content: event.content,
+        sig: event.sig,
+      } as any);
     } catch {
       valid = false;
     }
