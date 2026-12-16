@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   forwardRef,
   HttpException,
   HttpStatus,
@@ -115,7 +116,36 @@ export class IntegrationService {
     ]);
   }
 
-  updateProviderSettings(org: string, id: string, additionalSettings: string) {
+  async updateProviderSettings(
+    org: string,
+    id: string,
+    additionalSettings: string
+  ) {
+    const integration = await this._integrationRepository.getIntegrationById(
+      org,
+      id
+    );
+    if (!integration) {
+      throw new BadRequestException('Invalid integration');
+    }
+
+    // providers that declare rules for their channel settings
+    const provider = this._integrationManager.getSocialIntegration(
+      integration.providerIdentifier
+    );
+    if (provider?.validateAdditionalSettings) {
+      let settings: any[] = [];
+      try {
+        settings = JSON.parse(additionalSettings);
+      } catch {
+        throw new BadRequestException('Invalid body');
+      }
+      const error = await provider.validateAdditionalSettings(settings);
+      if (error) {
+        throw new BadRequestException(error);
+      }
+    }
+
     return this._integrationRepository.updateProviderSettings(
       org,
       id,
