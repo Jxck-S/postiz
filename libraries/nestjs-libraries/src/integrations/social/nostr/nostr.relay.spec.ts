@@ -118,4 +118,67 @@ describe('lookups', () => {
     await expect(publishEvent([url], note(), { timeoutMs: 300 })).rejects.toThrow(/Blocked or invalid/);
     process.env.NOSTR_ALLOWED_PRIVATE_HOSTS = saved;
   });
+
+  describe('refreshing over time', () => {
+    const serve = (getEvent: () => any) =>
+      relay((ws, m) => {
+        if (m[0] !== 'REQ') return;
+        const e = getEvent();
+        if (e) ws.send(JSON.stringify(['EVENT', m[1], e]));
+        ws.send(JSON.stringify(['EOSE', m[1]]));
+      });
+    let now = Date.now();
+    beforeEach(() => {
+      now = Date.now();
+      jest.spyOn(Date, 'now').mockImplementation(() => now);
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it('looks the list up again once the cached copy is five minutes old', async () => {
+      let current = list(100, 'wss://first.example.com');
+      const url = await serve(() => current);
+      expect((await loadRelayList(pk, [url])).entries[0].url).toBe('wss://first.example.com');
+      current = list(200, 'wss://second.example.com');
+      now += 60_000;
+      expect((await loadRelayList(pk, [url])).entries[0].url).toBe('wss://first.example.com');
+      now += 5 * 60_000;
+      expect((await loadRelayList(pk, [url])).entries[0].url).toBe('wss://second.example.com');
+    });
+
+    it('never caches a lookup no relay answered, and falls back to the last list seen', async () => {
+      const url = await serve(() => list(100, 'wss://known.example.com'));
+      await loadRelayList(pk, [url]);
+      now += 10 * 60_000;
+      const down = await loadRelayList(pk, ['ws://127.0.0.1:1']);
+      expect(down).toMatchObject({ answered: false, stale: true });
+      expect(down.entries[0].url).toBe('wss://known.example.com');
+
+      clearNostrCache();
+      const nothing = await loadRelayList(pk, ['ws://127.0.0.1:1']);
+      expect(nothing).toMatchObject({ answered: false, stale: false, entries: [] });
+      // the failure was not cached: a relay that answers now is used at once
+      expect((await loadRelayList(pk, [url])).answered).toBe(true);
+    });
+
+    it('stops using a stale list after a day', async () => {
+      const url = await serve(() => list(100, 'wss://known.example.com'));
+      await loadRelayList(pk, [url]);
+      now += 25 * 60 * 60_000;
+      expect(await loadRelayList(pk, ['ws://127.0.0.1:1'])).toMatchObject({ answered: false, stale: false, entries: [] });
+    });
+
+    it('does not go back to an older list when a relay lags behind', async () => {
+      let current = list(200, 'wss://new.example.com');
+      const url = await serve(() => current);
+      await loadRelayList(pk, [url]);
+      current = list(100, 'wss://old.example.com');
+      expect((await loadRelayList(pk, [url], { force: true })).entries[0].url).toBe('wss://new.example.com');
+    });
+
+    it('treats a relay that answers with no list as an answer (account has none)', async () => {
+      const url = await serve(() => undefined);
+      expect(await loadRelayList(pk, [url])).toMatchObject({ answered: true, entries: [] });
+    });
+  });
 });
+
