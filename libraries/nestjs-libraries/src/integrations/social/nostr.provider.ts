@@ -14,8 +14,7 @@ import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { Integration } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { NostrChannelSettingsDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/nostr.dto';
-import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
+import { NostrChannelSettingsDto } from '@gitroom/nestjs-libraries/integrations/social/nostr/nostr.settings.dto';
 import {
   bootstrapRelays,
   buildImetaTag,
@@ -40,13 +39,12 @@ import {
   SETTING,
 } from '@gitroom/nestjs-libraries/integrations/social/nostr/nostr.settings';
 import {
-  clearNostrCache,
   loadProfile,
   loadRelayList,
   loadServerList,
-  mapLimit,
   publishEvent,
   RelayResult,
+  rememberPublishedList,
 } from '@gitroom/nestjs-libraries/integrations/social/nostr/nostr.relay';
 import {
   sha256Hex,
@@ -55,16 +53,15 @@ import {
 
 type Network = {
   writeRelays: string[];
-  readRelays: string[];
   blossomServers: string[];
 };
 
 type PreparedPost = {
   content: string;
   tags: string[][];
-  // Postiz files that now live on Blossom and may be removed after publishing
-  deletable: string[];
 };
+
+type SettingsList = NonNullable<AuthTokenDetails['additionalSettings']>;
 
 export class NostrProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 5;
@@ -170,9 +167,11 @@ export class NostrProvider extends SocialAbstract implements SocialProvider {
     return Uint8Array.from(Buffer.from(parsed.hex, 'hex'));
   }
 
-  // Relays and Blossom servers this channel uses, per its settings. Lookups of
-  // the account's lists only run for the modes that need them, and a failed
-  // lookup falls back to the own list / server default instead of failing.
+  // Relays and Blossom servers this channel uses, per its settings. The
+  // account's lists are looked up again once the cached copy is a few minutes
+  // old, so edits made in other Nostr clients are picked up. A lookup no relay
+  // answers falls back to the last list seen, then to the own list / server
+  // default, and never fails the post.
   private async resolveNetwork(
     pubkey: string,
     settings: NostrChannelSettings
@@ -181,39 +180,25 @@ export class NostrProvider extends SocialAbstract implements SocialProvider {
     const ownServers = parseUrlList(settings.blossomServers, normaliseBlossomUrl);
 
     let loadedWrite: string[] = [];
-    let loadedRead: string[] = [];
     if (settings.relayMode !== 'own') {
       try {
-        const { entries } = await loadRelayList(pubkey);
-        loadedWrite = relayUrls(entries, 'write');
-        loadedRead = relayUrls(entries, 'read');
+        loadedWrite = relayUrls((await loadRelayList(pubkey)).entries, 'write');
       } catch {
         // nothing loaded
       }
     }
 
-    const fallback = defaultRelays();
     const writeRelays = resolveList(
       settings.relayMode,
       loadedWrite,
       ownRelays,
-      fallback
-    );
-    const readRelays = resolveList(
-      settings.relayMode,
-      loadedRead,
-      ownRelays,
-      fallback
+      defaultRelays()
     );
 
     let loadedServers: string[] = [];
     if (settings.mediaMode !== 'postiz' && settings.blossomMode !== 'own') {
       try {
-        loadedServers = (
-          await loadServerList(pubkey, [
-            ...new Set([...writeRelays, ...bootstrapRelays()]),
-          ].slice(0, MAX_URLS))
-        ).servers;
+        loadedServers = (await loadServerList(pubkey, writeRelays)).servers;
       } catch {
         // nothing loaded
       }
@@ -221,7 +206,6 @@ export class NostrProvider extends SocialAbstract implements SocialProvider {
 
     return {
       writeRelays,
-      readRelays,
       blossomServers: resolveList(
         settings.blossomMode,
         loadedServers,
@@ -251,19 +235,20 @@ export class NostrProvider extends SocialAbstract implements SocialProvider {
     const pubkey = getPublicKey(this.secretKey(parsed.hex));
 
     // The profile is looked up on the account's own relays as well as the
-    // bootstrap/default ones. Never fails the connection.
+    // bootstrap/default ones. Never fails the connection
+    // (its NIP-65 write relays are where its own events live).
     let user: Record<string, any> = {};
     try {
-      let own: string[] = [];
+      let outbox: string[] = [];
       try {
-        own = relayUrls((await loadRelayList(pubkey)).entries, 'read');
+        outbox = relayUrls((await loadRelayList(pubkey)).entries, 'write');
       } catch {
-        own = [];
+        outbox = [];
       }
-      const relays = [
-        ...new Set([...own, ...defaultRelays(), ...bootstrapRelays()]),
-      ].slice(0, MAX_URLS * 2);
-      user = await loadProfile(pubkey, relays);
+      user = await loadProfile(
+        pubkey,
+        [...new Set([...outbox, ...defaultRelays()])].slice(0, MAX_URLS)
+      );
     } catch {
       user = {};
     }
@@ -289,31 +274,42 @@ export class NostrProvider extends SocialAbstract implements SocialProvider {
   }
 
   // Builds the note text and the NIP-92 imeta tags. Media goes to Blossom per
-  // the channel's media mode; whatever cannot be uploaded keeps its Postiz URL,
-  // because publishing the note matters more than where the file lives.
+  // the channel's media mode:
+  // - "both": the note links the Blossom copy with the Postiz URL as a NIP-92
+  //   fallback; a file that cannot be uploaded keeps its Postiz URL.
+  // - "blossom": the note links only the Blossom copy. When a file cannot be
+  //   uploaded anywhere the post fails with the reason, instead of quietly
+  //   linking this server after the user chose not to.
+  // The Postiz copy is never deleted: the same file is often attached to the
+  // other channels of the post or reused from the media library.
   private async prepare(
     post: PostDetails,
     settings: NostrChannelSettings,
     network: Network,
     secretKey: Uint8Array
   ): Promise<PreparedPost> {
+    const media = post.media || [];
+    if (settings.mediaMode === 'blossom' && media.length && !network.blossomServers.length) {
+      throw new Error(
+        'This Nostr channel stores media on Blossom only, but it has no Blossom server: add one in the channel settings, publish a Blossom server list (kind 10063), or set BLOSSOM_SERVERS.'
+      );
+    }
     const useBlossom =
       settings.mediaMode !== 'postiz' && network.blossomServers.length > 0;
     const urls: string[] = [];
     const tags: string[][] = [];
-    const deletable: string[] = [];
 
-    for (const media of post.media || []) {
-      const mimeType = this.mimeOf(media.path, media.type);
+    for (const item of media) {
+      const mimeType = this.mimeOf(item.path, item.type);
       const info: ImetaInfo = {
-        url: media.path,
+        url: item.path,
         mime: mimeType,
-        alt: media.alt,
+        alt: item.alt,
       };
 
       if (useBlossom) {
         try {
-          const bytes = await this.readOrFetch(media.path);
+          const bytes = await this.readOrFetch(item.path);
           const uploaded = await uploadWithFallback(
             network.blossomServers,
             bytes,
@@ -324,7 +320,7 @@ export class NostrProvider extends SocialAbstract implements SocialProvider {
           info.url = uploaded.url;
           info.sha256 = sha256Hex(bytes);
           info.size = bytes.length;
-          if (media.type === 'image') {
+          if (item.type === 'image') {
             try {
               const { width, height } = await sharp(bytes).metadata();
               if (width && height) {
@@ -335,12 +331,15 @@ export class NostrProvider extends SocialAbstract implements SocialProvider {
             }
           }
           if (settings.mediaMode === 'both') {
-            info.fallback = [media.path];
-          } else {
-            deletable.push(media.path);
+            info.fallback = [item.path];
           }
-        } catch {
-          // keep the Postiz URL for this file
+        } catch (err: any) {
+          if (settings.mediaMode === 'blossom') {
+            throw new Error(
+              `Could not store media on Blossom: ${err?.message || 'upload failed'}`
+            );
+          }
+          // "both": keep the Postiz URL for this file
         }
       }
 
@@ -352,98 +351,109 @@ export class NostrProvider extends SocialAbstract implements SocialProvider {
     return {
       content: urls.length ? `${message}\n\n${urls.join('\n\n')}` : message,
       tags,
-      deletable,
     };
   }
 
-  // Opt-in: publishes the channel's own relay list (kind 10002) / Blossom
-  // server list (kind 10063), merged into what the account already published
-  // unless the channel asks to replace it. Skipped when it would not change
-  // anything. A failure here never fails the post.
-  private async publishLists(
-    pubkey: string,
-    secretKey: Uint8Array,
-    settings: NostrChannelSettings,
-    network: Network
-  ) {
+  // Runs when the channel's settings are saved. Publishing the account's
+  // relay list (kind 10002) or Blossom server list (kind 10063) is a one-time
+  // action: it happens here, right away, and the toggle is switched off again
+  // in the saved settings. It never runs on a post, so lists edited later in
+  // other Nostr clients are not overwritten.
+  //
+  // Merging needs the current list. When no relay answered the lookup the
+  // list is not published at all (an empty "current" list would wipe the
+  // account's real one); the save then fails with the reason so the user can
+  // retry.
+  async applyAdditionalSettings(
+    integration: Integration,
+    settings: SettingsList
+  ): Promise<SettingsList> {
+    const parsed = parseNostrSettings(settings);
+    if (!parsed.publishRelayList && !parsed.publishBlossomList) {
+      return settings;
+    }
+
+    const { password } = AuthService.verifyJWT(integration.token) as any;
+    const secretKey = this.secretKey(password);
+    const pubkey = getPublicKey(secretKey);
+    const ownRelays = parseUrlList(parsed.relays, normaliseRelayUrl);
+    const ownServers = parseUrlList(parsed.blossomServers, normaliseBlossomUrl);
+
+    if (parsed.publishRelayList && !ownRelays.length) {
+      throw new Error('Add at least one relay before publishing the relay list.');
+    }
+    if (parsed.publishBlossomList && !ownServers.length) {
+      throw new Error(
+        'Add at least one Blossom server before publishing the server list.'
+      );
+    }
+
+    const current = await loadRelayList(pubkey, undefined, { force: true });
     const targets = [
-      ...new Set([...network.writeRelays, ...bootstrapRelays()]),
-    ].slice(0, MAX_URLS);
+      ...new Set([
+        ...relayUrls(current.entries, 'write'),
+        ...ownRelays,
+        ...bootstrapRelays(),
+      ]),
+    ].slice(0, MAX_URLS * 2);
 
-    try {
-      const own = parseUrlList(settings.relays, normaliseRelayUrl);
-      if (settings.publishRelayList && own.length) {
-        const { entries } = await loadRelayList(pubkey);
-        const merge = mergeRelayList(entries, own, settings.replaceRelayList);
-        if (merge.changed) {
-          await publishEvent(
-            targets,
-            finalizeEvent(
-              {
-                kind: 10002,
-                created_at: Math.floor(Date.now() / 1000),
-                tags: merge.tags,
-                content: '',
-              },
-              secretKey
-            ),
-            { secretKey }
-          );
-          clearNostrCache();
-        }
+    const publishList = async (kind: number, tags: string[][]) => {
+      const event = finalizeEvent(
+        {
+          kind,
+          created_at: Math.floor(Date.now() / 1000),
+          tags,
+          content: '',
+        },
+        secretKey
+      );
+      await publishEvent(targets, event, { secretKey });
+      rememberPublishedList(event);
+    };
+
+    if (parsed.publishRelayList) {
+      if (!parsed.replaceRelayList && !current.answered) {
+        throw new Error(
+          'Could not load the current relay list from any relay, so it was not published (merging into an unknown list could remove relays). Try again later.'
+        );
       }
-    } catch {
-      // best effort
-    }
-
-    try {
-      const own = parseUrlList(settings.blossomServers, normaliseBlossomUrl);
-      if (settings.publishBlossomList && own.length) {
-        const { servers } = await loadServerList(pubkey, targets);
-        const merge = mergeServerList(servers, own, settings.replaceBlossomList);
-        if (merge.changed) {
-          await publishEvent(
-            targets,
-            finalizeEvent(
-              {
-                kind: 10063,
-                created_at: Math.floor(Date.now() / 1000),
-                tags: merge.tags,
-                content: '',
-              },
-              secretKey
-            ),
-            { secretKey }
-          );
-          clearNostrCache();
-        }
+      const merge = mergeRelayList(
+        current.entries,
+        ownRelays,
+        parsed.replaceRelayList
+      );
+      if (merge.changed) {
+        await publishList(10002, merge.tags);
       }
-    } catch {
-      // best effort
     }
-  }
 
-  // "Blossom only": the Postiz copy goes away only once the file is on Blossom
-  // AND the note is published. Best effort, never fails a published post.
-  private async deletePostizCopies(paths: string[]) {
-    if (!paths.length) {
-      return;
+    if (parsed.publishBlossomList) {
+      const servers = await loadServerList(pubkey, targets, { force: true });
+      if (!parsed.replaceBlossomList && !servers.answered) {
+        throw new Error(
+          'Could not load the current Blossom server list from any relay, so it was not published (merging into an unknown list could remove servers). Try again later.'
+        );
+      }
+      const merge = mergeServerList(
+        servers.servers,
+        ownServers,
+        parsed.replaceBlossomList
+      );
+      if (merge.changed) {
+        await publishList(10063, merge.tags);
+      }
     }
-    try {
-      const storage = UploadFactory.createStorage();
-      await mapLimit(paths, 3, async (path) => {
-        if (!storage.isStoredUrl(path)) {
-          return;
-        }
-        try {
-          await storage.removeFile(path);
-        } catch {
-          // already gone or not removable
-        }
-      });
-    } catch {
-      // storage not available
-    }
+
+    // one-time actions: switched off again once done
+    const reset = new Set<string>([
+      SETTING.publishRelayList,
+      SETTING.replaceRelayList,
+      SETTING.publishBlossomList,
+      SETTING.replaceBlossomList,
+    ]);
+    return settings.map((setting) =>
+      reset.has(setting?.title) ? { ...setting, value: false } : setting
+    );
   }
 
   private async publishNote(
@@ -487,11 +497,6 @@ export class NostrProvider extends SocialAbstract implements SocialProvider {
       event,
       { secretKey }
     );
-
-    await this.publishLists(pubkey, secretKey, settings, network);
-    if (settings.mediaMode === 'blossom') {
-      await this.deletePostizCopies(prepared.deletable);
-    }
 
     return [
       {

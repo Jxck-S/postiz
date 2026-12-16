@@ -144,6 +144,19 @@ export class IntegrationService {
       if (error) {
         throw new BadRequestException(error);
       }
+      if (provider.applyAdditionalSettings) {
+        try {
+          settings = await provider.applyAdditionalSettings(
+            integration,
+            settings
+          );
+        } catch (err: any) {
+          throw new BadRequestException(
+            err?.message || 'The settings could not be applied'
+          );
+        }
+        additionalSettings = JSON.stringify(settings);
+      }
     }
 
     return this._integrationRepository.updateProviderSettings(

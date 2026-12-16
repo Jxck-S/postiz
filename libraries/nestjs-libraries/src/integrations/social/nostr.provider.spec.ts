@@ -7,7 +7,10 @@ jest.mock('@gitroom/nestjs-libraries/integrations/social/nostr/nostr.relay', () 
   loadServerList: jest.fn(),
   loadProfile: jest.fn(),
 }));
-jest.mock('@gitroom/nestjs-libraries/upload/upload.factory', () => ({ UploadFactory: { createStorage: jest.fn() } }));
+jest.mock('@gitroom/nestjs-libraries/integrations/social/nostr/nostr.blossom', () => ({
+  ...jest.requireActual('@gitroom/nestjs-libraries/integrations/social/nostr/nostr.blossom'),
+  uploadWithFallback: jest.fn(),
+}));
 jest.mock('@gitroom/helpers/auth/auth.service', () => ({
   AuthService: {
     signJWT: (v: any) => JSON.stringify(v),
@@ -16,6 +19,7 @@ jest.mock('@gitroom/helpers/auth/auth.service', () => ({
 }));
 
 import * as relay from '@gitroom/nestjs-libraries/integrations/social/nostr/nostr.relay';
+import * as blossom from '@gitroom/nestjs-libraries/integrations/social/nostr/nostr.blossom';
 import { NostrProvider } from './nostr.provider';
 
 const sk = generateSecretKey();
@@ -89,4 +93,69 @@ describe('NostrProvider', () => {
     expect(await provider.validateAdditionalSettings(bad)).toMatch(/Relays must be wss/);
     expect(await provider.validateAdditionalSettings(provider.defaultAdditionalSettings())).toBeUndefined();
   });
+
+  const withSettings = (provider: NostrProvider, values: Record<string, any>) =>
+    provider.defaultAdditionalSettings().map((s) => (s.title in values ? { ...s, value: values[s.title] } : s));
+  const integration = { token } as any;
+
+  it('does nothing on save when no list should be published', async () => {
+    const provider = new NostrProvider();
+    const settings = provider.defaultAdditionalSettings();
+    expect(await provider.applyAdditionalSettings(integration, settings)).toBe(settings);
+    expect(relay.loadRelayList).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('never merges into a relay list it could not load (would wipe it)', async () => {
+    (relay.loadRelayList as jest.Mock).mockResolvedValue({ entries: [], answered: false, stale: false });
+    const provider = new NostrProvider();
+    const settings = withSettings(provider, { Relays: 'wss://mine.example.com', 'Publish relay list (kind 10002)': true });
+    await expect(provider.applyAdditionalSettings(integration, settings)).rejects.toThrow(/Could not load the current relay list/);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('publishes the merged relay list once and switches the toggle off', async () => {
+    (relay.loadRelayList as jest.Mock).mockResolvedValue({
+      entries: [{ url: 'wss://existing.example.com', read: true, write: false }],
+      answered: true,
+      stale: false,
+    });
+    const provider = new NostrProvider();
+    const settings = withSettings(provider, { Relays: 'wss://mine.example.com', 'Publish relay list (kind 10002)': true });
+    const saved = await provider.applyAdditionalSettings(integration, settings);
+    const event = publish.mock.calls[0][1];
+    expect(event.kind).toBe(10002);
+    expect(event.tags).toEqual([['r', 'wss://existing.example.com', 'read'], ['r', 'wss://mine.example.com']]);
+    expect(saved.find((s) => s.title === 'Publish relay list (kind 10002)')!.value).toBe(false);
+    expect(saved.find((s) => s.title === 'Relays')!.value).toBe('wss://mine.example.com');
+  });
+
+  it('does not publish lists or touch storage when posting', async () => {
+    const provider = new NostrProvider();
+    const settings = withSettings(provider, { Relays: 'wss://mine.example.com', 'Publish relay list (kind 10002)': true });
+    await provider.post(pk, token, [{ id: 'p', message: 'x', settings: {} }], { additionalSettings: JSON.stringify(settings) } as any);
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publish.mock.calls[0][1].kind).toBe(1);
+  });
+
+  it('fails a Blossom-only post when no server takes the file, instead of linking Postiz', async () => {
+    jest.spyOn(NostrProvider.prototype as any, 'readOrFetch').mockResolvedValue(Buffer.from('img'));
+    (blossom.uploadWithFallback as jest.Mock).mockRejectedValue(new Error('No Blossom server accepted the upload'));
+    const provider = new NostrProvider();
+    const settings = withSettings(provider, { 'Media storage': 'blossom', 'Blossom servers': 'https://b.example.com' });
+    const post = [{ id: 'p', message: 'x', settings: {}, media: [{ path: 'https://piz.example.com/uploads/a.png', type: 'image' }] }] as any;
+    await expect(provider.post(pk, token, post, { additionalSettings: JSON.stringify(settings) } as any)).rejects.toThrow(/Could not store media on Blossom/);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('keeps the Postiz link in "both" mode when the upload fails', async () => {
+    jest.spyOn(NostrProvider.prototype as any, 'readOrFetch').mockResolvedValue(Buffer.from('img'));
+    (blossom.uploadWithFallback as jest.Mock).mockRejectedValue(new Error('down'));
+    const provider = new NostrProvider();
+    const settings = withSettings(provider, { 'Media storage': 'both', 'Blossom servers': 'https://b.example.com' });
+    const post = [{ id: 'p', message: 'x', settings: {}, media: [{ path: 'https://piz.example.com/uploads/a.png', type: 'image' }] }] as any;
+    await provider.post(pk, token, post, { additionalSettings: JSON.stringify(settings) } as any);
+    expect(publish.mock.calls[0][1].content).toContain('https://piz.example.com/uploads/a.png');
+  });
 });
+
