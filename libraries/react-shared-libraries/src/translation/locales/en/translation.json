@@ -8,6 +8,7 @@
   "delete": "Delete",
   "add_a_webhook": "Add a webhook",
   "save": "Save",
+  "settings_not_saved": "The settings could not be saved",
   "send_test": "Send Test",
   "select_role": "Select Role",
   "video_made_with_ai": "Video made with AI",
