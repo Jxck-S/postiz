@@ -14,9 +14,9 @@ const CONNECT_TIMEOUT = 6_000;
 const QUERY_TIMEOUT = 8_000;
 const PUBLISH_TIMEOUT = 10_000;
 const CONCURRENCY = 5;
-const CACHE_TTL = 5 * 60 * 1000;
 const CACHE_MAX = 500;
 const MAX_QUERY_EVENTS = 20;
+const MAX_LOOKUP_RELAYS = 20;
 const MAX_PAYLOAD = 1024 * 1024;
 
 export type NostrEvent = {
@@ -167,17 +167,24 @@ function session<T>(
   });
 }
 
-export function queryRelay(
+export type QueryAnswer = {
+  events: NostrEvent[];
+  // true once the relay finished the query (EOSE) or sent events: a relay
+  // that timed out, refused or was unreachable did not answer
+  answered: boolean;
+};
+
+export function queryRelayDetailed(
   url: string,
   filter: Record<string, any>,
   options: { secretKey?: Uint8Array; timeoutMs?: number } = {}
-): Promise<NostrEvent[]> {
+): Promise<QueryAnswer> {
   const events: NostrEvent[] = [];
   const subId = Math.random().toString(36).slice(2, 12);
   let authTried = false;
   const req = ['REQ', subId, filter];
 
-  return session<NostrEvent[]>(
+  return session<QueryAnswer>(
     url,
     options.timeoutMs ?? QUERY_TIMEOUT,
     options.secretKey,
@@ -190,7 +197,7 @@ export function queryRelay(
           }
         } else if (message[0] === 'EOSE' && message[1] === subId) {
           api.send(['CLOSE', subId]);
-          api.finish(events);
+          api.finish({ events, answered: true });
         } else if (message[0] === 'CLOSED' && message[1] === subId) {
           // NIP-42: retry once after answering the auth challenge
           if (
@@ -201,14 +208,22 @@ export function queryRelay(
             authTried = true;
             api.send(req);
           } else {
-            api.finish(events);
+            api.finish({ events, answered: events.length > 0 });
           }
         }
       },
       // whatever arrived before a timeout or close is still usable
-      onEnd: () => events,
+      onEnd: () => ({ events, answered: events.length > 0 }),
     }
   );
+}
+
+export async function queryRelay(
+  url: string,
+  filter: Record<string, any>,
+  options: { secretKey?: Uint8Array; timeoutMs?: number } = {}
+): Promise<NostrEvent[]> {
+  return (await queryRelayDetailed(url, filter, options)).events;
 }
 
 export function publishToRelay(
@@ -274,75 +289,150 @@ export async function publishEvent(
 // ---------------------------------------------------------------------------
 // Lookups of the account's own events
 // ---------------------------------------------------------------------------
+//
+// The account's lists change whenever the user edits them in any Nostr client,
+// so they are looked up again at post time once the cached copy is older than
+// FRESH_TTL. Only lookups that some relay actually answered are cached. When a
+// lookup gets no answer at all (relays down, network blip), the last list that
+// was seen is used for up to STALE_TTL instead of silently dropping to the
+// defaults, and callers can tell from `answered` that nothing current is known.
 
-const cache = new Map<string, { at: number; value: any }>();
+const FRESH_TTL = 5 * 60 * 1000;
+const STALE_TTL = 24 * 60 * 60 * 1000;
 
-async function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
-  const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_TTL) {
-    return hit.value as T;
-  }
-  const value = await load();
+type CacheEntry = { at: number; event?: NostrEvent };
+const cache = new Map<string, CacheEntry>();
+
+const cacheKey = (kind: number, pubkey: string) => `${kind}:${pubkey}`;
+
+function remember(kind: number, pubkey: string, event?: NostrEvent) {
+  const key = cacheKey(kind, pubkey);
+  cache.delete(key);
   if (cache.size >= CACHE_MAX) {
     cache.delete(cache.keys().next().value as string);
   }
-  cache.set(key, { at: Date.now(), value });
-  return value;
+  cache.set(key, { at: Date.now(), event });
 }
 
 export const clearNostrCache = () => cache.clear();
 
+// After this server publishes one of the account's lists, it is the newest
+// version there is, so later lookups start from it
+export function rememberPublishedList(event: NostrEvent) {
+  remember(event.kind, event.pubkey, event);
+}
+
+export type Lookup = {
+  event?: NostrEvent;
+  // some relay answered this lookup (or the cached copy is still fresh)
+  answered: boolean;
+  // `event` is the last known version, used because no relay answered now
+  stale: boolean;
+};
+
 // Newest valid replaceable event of `kind` for `pubkey`. Signature, id, author
 // and kind of every returned event are verified before it is trusted.
-async function fetchLatest(
+async function lookupLatest(
   relays: string[],
   pubkey: string,
-  kind: number
-): Promise<NostrEvent | undefined> {
+  kind: number,
+  options: { force?: boolean } = {}
+): Promise<Lookup> {
+  const key = cacheKey(kind, pubkey);
+  const hit = cache.get(key);
+  const age = hit ? Date.now() - hit.at : Infinity;
+  if (!options.force && hit && age < FRESH_TTL) {
+    return { event: hit.event, answered: true, stale: false };
+  }
+
   const answers = await mapLimit(relays, CONCURRENCY, (relay) =>
-    queryRelay(relay, { kinds: [kind], authors: [pubkey], limit: 1 })
+    queryRelayDetailed(relay, { kinds: [kind], authors: [pubkey], limit: 1 })
   );
-  return pickNewestValid(answers.flat(), kind, pubkey) as NostrEvent | undefined;
+  const answered = answers.some((answer) => answer.answered);
+  const found = pickNewestValid(
+    answers.flatMap((answer) => answer.events),
+    kind,
+    pubkey
+  ) as NostrEvent | undefined;
+  // a relay may lag behind: never go back to an older version than known
+  const event =
+    hit?.event && (!found || hit.event.created_at > found.created_at)
+      ? hit.event
+      : found;
+
+  if (answered || found) {
+    remember(kind, pubkey, event);
+    return { event, answered: true, stale: false };
+  }
+  if (hit && age < STALE_TTL) {
+    return { event: hit.event, answered: false, stale: true };
+  }
+  return { event: undefined, answered: false, stale: false };
 }
 
-export type AccountRelayList = { event?: NostrEvent; entries: RelayEntry[] };
+// Where to look for an account's lists: the bootstrap/indexer relays plus the
+// write relays of its last known relay list (NIP-65 outbox)
+function lookupRelaysFor(pubkey: string, extra: string[] = []) {
+  const known = cache.get(cacheKey(10002, pubkey))?.event;
+  const outbox = parseRelayListEvent(known)
+    .filter((entry) => entry.write)
+    .map((entry) => entry.url);
+  return [...new Set([...extra, ...bootstrapRelays(), ...outbox])].slice(
+    0,
+    MAX_LOOKUP_RELAYS
+  );
+}
 
-export function loadRelayList(
+export type AccountRelayList = Lookup & { entries: RelayEntry[] };
+
+export async function loadRelayList(
   pubkey: string,
-  lookupRelays: string[] = bootstrapRelays()
+  lookupRelays?: string[],
+  options: { force?: boolean } = {}
 ): Promise<AccountRelayList> {
-  return cached(`10002:${pubkey}:${lookupRelays.join(',')}`, async () => {
-    const event = await fetchLatest(lookupRelays, pubkey, 10002);
-    return { event, entries: parseRelayListEvent(event) };
-  });
+  const result = await lookupLatest(
+    lookupRelays || lookupRelaysFor(pubkey),
+    pubkey,
+    10002,
+    options
+  );
+  return { ...result, entries: parseRelayListEvent(result.event) };
 }
 
-export type AccountServerList = { event?: NostrEvent; servers: string[] };
+export type AccountServerList = Lookup & { servers: string[] };
 
-export function loadServerList(
+export async function loadServerList(
   pubkey: string,
-  lookupRelays: string[]
+  lookupRelays: string[] = [],
+  options: { force?: boolean } = {}
 ): Promise<AccountServerList> {
-  return cached(`10063:${pubkey}:${lookupRelays.join(',')}`, async () => {
-    const event = await fetchLatest(lookupRelays, pubkey, 10063);
-    return { event, servers: parseServerListEvent(event) };
-  });
+  const result = await lookupLatest(
+    lookupRelaysFor(pubkey, lookupRelays),
+    pubkey,
+    10063,
+    options
+  );
+  return { ...result, servers: parseServerListEvent(result.event) };
 }
 
-export function loadProfile(
+export async function loadProfile(
   pubkey: string,
-  relays: string[]
+  relays: string[] = []
 ): Promise<Record<string, any>> {
-  return cached(`0:${pubkey}:${relays.join(',')}`, async () => {
-    const event = await fetchLatest(relays, pubkey, 0);
-    if (!event) {
-      return {};
-    }
-    try {
-      const content = JSON.parse(event.content || '{}');
-      return content && typeof content === 'object' ? content : {};
-    } catch {
-      return {};
-    }
-  });
+  const { event } = await lookupLatest(
+    lookupRelaysFor(pubkey, relays),
+    pubkey,
+    0
+  );
+  if (!event) {
+    return {};
+  }
+  try {
+    const content = JSON.parse(event.content || '{}');
+    return content && typeof content === 'object' && !Array.isArray(content)
+      ? content
+      : {};
+  } catch {
+    return {};
+  }
 }
