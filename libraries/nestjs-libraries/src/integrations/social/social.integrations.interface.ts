@@ -210,6 +210,12 @@ export interface SocialProvider
   extends IAuthenticator,
     ISocialMediaIntegration {
   identifier: string;
+  // Server-side app credentials the provider needs before a channel can be
+  // connected, as alternatives: the provider is configured when every variable
+  // of at least one group is set. Leave it out when nothing is needed. Never
+  // list optional or feature variables (FRONTEND_URL, DISABLE_*, storage...).
+  requiredEnv?(): string[][];
+  docsSlug?: string; // page of the provider in docs.postiz.com/providers/<docsSlug>, when it has one
   refreshWait?: boolean;
   // A token rejected by finalizePost means its mutation did not run (it makes
   // one mutating call): the post activity then refreshes the token and repeats

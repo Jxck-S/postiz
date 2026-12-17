@@ -44,6 +44,13 @@ export class FarcasterProvider
   implements SocialProvider
 {
   identifier = 'wrapcast';
+  // Connecting creates a Neynar managed signer (NEYNAR_CLIENT_ID only gates the login button)
+  requiredEnv() {
+    return [
+      ['NEYNAR_SECRET_KEY', 'NEYNAR_APP_FID', 'NEYNAR_APP_MNEMONIC'],
+    ];
+  }
+  docsSlug = 'farcaster';
   name = 'Farcaster';
   isBetweenSteps = false;
   isWeb3 = true;

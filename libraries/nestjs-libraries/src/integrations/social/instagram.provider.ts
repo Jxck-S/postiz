@@ -44,6 +44,10 @@ export class InstagramProvider
   implements SocialProvider
 {
   identifier = 'instagram';
+  requiredEnv() {
+    return [['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET']];
+  }
+  docsSlug = 'instagram';
   name = 'Instagram\n(Facebook Business)';
   // one Instagram webhook callback per Meta app, for both logins
   automationWebhookGroup = 'instagram';

@@ -36,6 +36,9 @@ export class InstagramStandaloneProvider
   implements SocialProvider
 {
   identifier = 'instagram-standalone';
+  requiredEnv() {
+    return [['INSTAGRAM_APP_ID', 'INSTAGRAM_APP_SECRET']];
+  }
   name = 'Instagram\n(Standalone)';
   // one Instagram webhook callback per Meta app, for both logins
   automationWebhookGroup = 'instagram';

@@ -84,6 +84,12 @@ type XPendingData = {
 )
 export class XProvider extends SocialAbstract implements SocialProvider {
   identifier = 'x';
+  // OAuth 2.0 (X_OAUTH_VERSION=2) and OAuth 1.0a use different app credentials
+  requiredEnv() {
+    return process.env.X_OAUTH_VERSION === '2'
+      ? [['X_CLIENT_ID', 'X_CLIENT_SECRET']]
+      : [['X_API_KEY', 'X_API_SECRET']];
+  }
   name = 'X';
   isBetweenSteps = false;
   scopes = [] as string[];

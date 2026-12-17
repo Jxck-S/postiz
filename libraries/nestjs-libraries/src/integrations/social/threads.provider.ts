@@ -26,6 +26,10 @@ import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorato
 )
 export class ThreadsProvider extends SocialAbstract implements SocialProvider {
   identifier = 'threads';
+  requiredEnv() {
+    return [['THREADS_APP_ID', 'THREADS_APP_SECRET']];
+  }
+  docsSlug = 'threads';
   name = 'Threads';
   isBetweenSteps = false;
   scopes = [

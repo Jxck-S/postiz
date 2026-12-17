@@ -20,6 +20,10 @@ import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 export class DribbbleProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 3; // Dribbble has moderate API limits
   identifier = 'dribbble';
+  requiredEnv() {
+    return [['DRIBBBLE_CLIENT_ID', 'DRIBBBLE_CLIENT_SECRET']];
+  }
+  docsSlug = 'dribbble';
   name = 'Dribbble';
   isBetweenSteps = false;
   scopes = ['public', 'upload'];
