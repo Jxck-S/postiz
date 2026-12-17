@@ -1,3 +1,5 @@
+import { getJestProjects } from '@nx/jest';
+
 export default {
-  projects: ['<rootDir>/libraries/nestjs-libraries'],
+  projects: [...getJestProjects(), '<rootDir>/libraries/nestjs-libraries'],
 };

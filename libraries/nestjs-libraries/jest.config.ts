@@ -1,16 +1,20 @@
 export default {
   displayName: 'nestjs-libraries',
+  preset: 'ts-jest',
   testEnvironment: 'node',
+  testMatch: ['<rootDir>/src/**/*.spec.ts'],
   transform: {
-    '^.+\\.[tj]s$': [
+    // nostr-tools depends on ESM-only @noble/@scure packages
+    '^.+\\.(t|j)s$': [
       'ts-jest',
       { tsconfig: '<rootDir>/tsconfig.spec.json', diagnostics: false },
     ],
   },
-  moduleFileExtensions: ['ts', 'js', 'html'],
+  transformIgnorePatterns: ['node_modules/(?!.*(@noble|@scure))'],
   moduleNameMapper: {
-    '^@gitroom/helpers/(.*)$': '<rootDir>/../helpers/src/$1',
     '^@gitroom/nestjs-libraries/(.*)$': '<rootDir>/src/$1',
+    '^@gitroom/helpers/(.*)$': '<rootDir>/../helpers/src/$1',
+    '^@gitroom/react/(.*)$': '<rootDir>/../react-shared-libraries/src/$1',
+    '^@gitroom/backend/(.*)$': '<rootDir>/../../apps/backend/src/$1',
   },
-  coverageDirectory: '../../coverage/libraries/nestjs-libraries',
 };
