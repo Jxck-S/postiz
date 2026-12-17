@@ -109,7 +109,8 @@ export type AuthTokenDetails = {
   additionalSettings?: {
     title: string;
     description: string;
-    type: 'checkbox' | 'text' | 'textarea';
+    type: 'checkbox' | 'text' | 'textarea' | 'select';
+    options?: { label: string; value: string }[]; // choices of a select
     value: any;
     regex?: string;
   }[];
@@ -291,6 +292,21 @@ export interface SocialProvider
     | { none: true }
   >;
   mentionFormat?(idOrHandle: string, name: string): string;
+  // Settings every channel of this provider gets in its settings modal, also
+  // channels connected before they existed (the stored values win)
+  defaultAdditionalSettings?(): NonNullable<
+    AuthTokenDetails['additionalSettings']
+  >;
+  // The error message when the settings a user saves for a channel are not
+  // valid, undefined when they are
+  validateAdditionalSettings?(settings: any[]): Promise<string | undefined>;
+  // One-time actions a channel's saved settings ask for (e.g. publishing a
+  // list to the network). Runs after validation; returns the settings to store
+  // (with the action switched off again) or throws the reason it failed
+  applyAdditionalSettings?(
+    integration: Integration,
+    settings: NonNullable<AuthTokenDetails['additionalSettings']>
+  ): Promise<NonNullable<AuthTokenDetails['additionalSettings']>>;
   fetchPageInformation?(
     accessToken: string,
     data: any
