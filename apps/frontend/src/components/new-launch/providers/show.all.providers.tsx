@@ -23,6 +23,7 @@ import LemmyProvider from '@gitroom/frontend/components/new-launch/providers/lem
 import WarpcastProvider from '@gitroom/frontend/components/new-launch/providers/warpcast/warpcast.provider';
 import TelegramProvider from '@gitroom/frontend/components/new-launch/providers/telegram/telegram.provider';
 import NostrProvider from '@gitroom/frontend/components/new-launch/providers/nostr/nostr.provider';
+import TruthSocialProvider from '@gitroom/frontend/components/new-launch/providers/truthsocial/truthsocial.provider';
 import VkProvider from '@gitroom/frontend/components/new-launch/providers/vk/vk.provider';
 import { useLaunchStore } from '@gitroom/frontend/components/new-launch/store';
 import { useShallow } from 'zustand/react/shallow';
@@ -145,6 +146,10 @@ export const Providers = [
   {
     identifier: 'nostr',
     component: NostrProvider,
+  },
+  {
+    identifier: 'truthsocial',
+    component: TruthSocialProvider,
   },
   {
     identifier: 'vk',
