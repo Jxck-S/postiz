@@ -1179,5 +1179,8 @@
   "account_deleted": "Your account has been deleted.",
   "could_not_delete_account": "Could not delete your account",
   "go_to_dashboard": "Go to dashboard",
-  "account_already_deleted": "This account has already been deleted."
+  "account_already_deleted": "This account has already been deleted.",
+  "needs_setup": "Needs setup",
+  "provider_missing_env": "Not configured on this server, missing: {{vars}}",
+  "provider_setup_guide": "Setup guide"
 }
