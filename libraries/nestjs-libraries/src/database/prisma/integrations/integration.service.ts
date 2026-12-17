@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   forwardRef,
   HttpException,
   HttpStatus,
@@ -83,7 +84,81 @@ export class IntegrationService {
     return this._integrationRepository.setTimes(orgId, integrationId, times);
   }
 
-  updateProviderSettings(org: string, id: string, additionalSettings: string) {
+  // The settings a provider declares for every channel (defaultAdditionalSettings)
+  // merged with what the channel stored: the stored value wins, and a setting
+  // added later shows up on channels connected before it existed
+  mergeAdditionalSettings(
+    defaults: { title: string; value: any }[] | undefined,
+    stored: string | null | undefined
+  ): string {
+    if (!defaults?.length) {
+      return stored || '[]';
+    }
+
+    let saved: any[] = [];
+    try {
+      const parsed = JSON.parse(stored || '[]');
+      saved = Array.isArray(parsed) ? parsed : [];
+    } catch {
+      saved = [];
+    }
+
+    return JSON.stringify([
+      ...defaults.map((setting) => {
+        const found = saved.find((item) => item?.title === setting.title);
+        return found && typeof found.value === typeof setting.value
+          ? { ...setting, value: found.value }
+          : setting;
+      }),
+      ...saved.filter(
+        (item) => !defaults.some((setting) => setting.title === item?.title)
+      ),
+    ]);
+  }
+
+  async updateProviderSettings(
+    org: string,
+    id: string,
+    additionalSettings: string
+  ) {
+    const integration = await this._integrationRepository.getIntegrationById(
+      org,
+      id
+    );
+    if (!integration) {
+      throw new BadRequestException('Invalid integration');
+    }
+
+    // providers that declare rules for their channel settings
+    const provider = this._integrationManager.getSocialIntegration(
+      integration.providerIdentifier
+    );
+    if (provider?.validateAdditionalSettings) {
+      let settings: any[] = [];
+      try {
+        settings = JSON.parse(additionalSettings);
+      } catch {
+        throw new BadRequestException('Invalid body');
+      }
+      const error = await provider.validateAdditionalSettings(settings);
+      if (error) {
+        throw new BadRequestException(error);
+      }
+      if (provider.applyAdditionalSettings) {
+        try {
+          settings = await provider.applyAdditionalSettings(
+            integration,
+            settings
+          );
+        } catch (err: any) {
+          throw new BadRequestException(
+            err?.message || 'The settings could not be applied'
+          );
+        }
+        additionalSettings = JSON.stringify(settings);
+      }
+    }
+
     return this._integrationRepository.updateProviderSettings(
       org,
       id,
@@ -100,7 +175,8 @@ export class IntegrationService {
       | {
           title: string;
           description: string;
-          type: 'checkbox' | 'text' | 'textarea';
+          type: 'checkbox' | 'text' | 'textarea' | 'select';
+          options?: { label: string; value: string }[];
           value: any;
           regex?: string;
         }[]

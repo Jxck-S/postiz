@@ -167,7 +167,10 @@ export class IntegrationsController {
             changeNickName: !!findIntegration?.changeNickname,
             analyticsDays: findIntegration?.analyticsDays?.() || [],
             customer: p.customer,
-            additionalSettings: p.additionalSettings || '[]',
+            additionalSettings: this._integrationService.mergeAdditionalSettings(
+              findIntegration.defaultAdditionalSettings?.(),
+              p.additionalSettings
+            ),
             // the automation actions this channel's permissions allow
             automations: this._automationService.channelActions(p),
             // what a reconnect would add to this channel
