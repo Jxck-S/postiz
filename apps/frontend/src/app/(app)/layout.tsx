@@ -19,6 +19,7 @@ import { LinkedInPixelComponent } from '@gitroom/frontend/components/layout/link
 import { GoogleTagManagerComponent } from '@gitroom/frontend/components/layout/gtm.component';
 import { cookies } from 'next/headers';
 import { automationsEnabled } from '@gitroom/helpers/utils/automations.enabled';
+import { configuredAuthProviders } from '@gitroom/helpers/utils/auth.providers.configured';
 import {
   cookieName,
   fallbackLng,
@@ -81,6 +82,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           telegramBotName={process.env.TELEGRAM_BOT_NAME!}
           neynarClientId={process.env.NEYNAR_CLIENT_ID!}
           appleClientId={process.env.APPLE_CLIENT_ID!}
+          authProviders={configuredAuthProviders()}
           isSecured={!process.env.NOT_SECURED}
           disableImageCompression={!!process.env.DISABLE_IMAGE_COMPRESSION}
           disableXAnalytics={!!process.env.DISABLE_X_ANALYTICS}

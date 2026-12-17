@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpException,
   Param,
   Post,
   Query,
@@ -30,6 +31,7 @@ import * as Sentry from '@sentry/nestjs';
 import { FarcasterProvider } from '@gitroom/nestjs-libraries/integrations/social/farcaster.provider';
 import { AttributionService } from '@gitroom/nestjs-libraries/services/attribution/attribution.service';
 import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
+import { isAuthProviderConfigured } from '@gitroom/helpers/utils/auth.providers.configured';
 
 @ApiTags('Auth')
 @Controller('/auth')
@@ -244,6 +246,12 @@ export class AuthController {
     @Query() query: any,
     @Res({ passthrough: true }) response: Response
   ) {
+    // a sign-in whose settings are missing would send the browser to a broken
+    // page of the provider
+    if (!isAuthProviderConfigured(provider)) {
+      throw new HttpException(`${provider} sign-in is not configured`, 400);
+    }
+
     const state = `login-${makeSecureId(16)}`;
     response.cookie('oauth_state', state, {
       domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
