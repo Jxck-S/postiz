@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { Button } from '@gitroom/react/form/button';
 import { Input } from '@gitroom/react/form/input';
 import { useMemo, useState } from 'react';
+import clsx from 'clsx';
 import { classValidatorResolver } from '@hookform/resolvers/class-validator';
 import { LoginUserDto } from '@gitroom/nestjs-libraries/dtos/auth/login.user.dto';
 import { GithubProvider } from '@gitroom/frontend/components/auth/providers/github.provider';
@@ -22,17 +23,29 @@ type Inputs = {
   providerToken: '';
   provider: 'LOCAL';
 };
-export function Login() {
+export function Login({ canRegister }: { canRegister: boolean }) {
   const t = useT();
   const [loading, setLoading] = useState(false);
   const [notActivated, setNotActivated] = useState(false);
   const {
     isGeneral,
     neynarClientId,
-    appleClientId,
     billingEnabled,
     genericOauth,
+    authProviders,
   } = useVariables();
+  const configured = (name: string) => !!authProviders?.includes(name);
+  const showFarcaster = configured('FARCASTER') && !!neynarClientId?.trim();
+  // no button at all: no "continue with" title and no "or" divider either
+  const showProviders =
+    isGeneral && genericOauth
+      ? configured('GENERIC')
+      : !isGeneral
+      ? configured('GITHUB')
+      : configured('GOOGLE') ||
+        configured('APPLE') ||
+        showFarcaster ||
+        billingEnabled;
   const resolver = useMemo(() => {
     return classValidatorResolver(LoginUserDto);
   }, []);
@@ -75,30 +88,35 @@ export function Login() {
               {t('sign_in', 'Sign In')}
             </h1>
           </div>
-          <div className="text-[14px] mt-[32px] mb-[12px]">
-            {t('continue_with', 'Continue With')}
-          </div>
-          <div className="flex flex-col">
-            {isGeneral && genericOauth ? (
-              <OauthProvider />
-            ) : !isGeneral ? (
-              <GithubProvider />
-            ) : (
-              <div className="gap-[8px] flex">
-                <GoogleProvider />
-                {!!appleClientId && <AppleProvider />}
-                {!!neynarClientId && <FarcasterProvider />}
-                {billingEnabled && <WalletProvider />}
+          {showProviders && (
+            <div className="text-[14px] mt-[32px] mb-[12px]">
+              {t('continue_with', 'Continue With')}
+            </div>
+          )}
+          <div className={clsx('flex flex-col', !showProviders && 'mt-[32px]')}>
+            {showProviders &&
+              (isGeneral && genericOauth ? (
+                <OauthProvider />
+              ) : !isGeneral ? (
+                <GithubProvider />
+              ) : (
+                <div className="gap-[8px] flex">
+                  {configured('GOOGLE') && <GoogleProvider />}
+                  {configured('APPLE') && <AppleProvider />}
+                  {showFarcaster && <FarcasterProvider />}
+                  {billingEnabled && <WalletProvider />}
+                </div>
+              ))}
+            {showProviders && (
+              <div className="h-[20px] mb-[24px] mt-[24px] relative">
+                <div className="absolute w-full h-[1px] bg-fifth top-[50%] -translate-y-[50%]" />
+                <div
+                  className={`absolute z-[1] justify-center items-center w-full start-0 -top-[4px] flex`}
+                >
+                  <div className="px-[16px]">{t('or', 'or')}</div>
+                </div>
               </div>
             )}
-            <div className="h-[20px] mb-[24px] mt-[24px] relative">
-              <div className="absolute w-full h-[1px] bg-fifth top-[50%] -translate-y-[50%]" />
-              <div
-                className={`absolute z-[1] justify-center items-center w-full start-0 -top-[4px] flex`}
-              >
-                <div className="px-[16px]">{t('or', 'or')}</div>
-              </div>
-            </div>
             <div className="flex flex-col gap-[12px]">
               <div className="text-textColor">
                 <Input
@@ -143,12 +161,14 @@ export function Login() {
                     {t('sign_in_1', 'Sign in')}
                   </Button>
                 </div>
-                <p className="mt-4 text-sm">
-                  {t('don_t_have_an_account', "Don't Have An Account?")}&nbsp;
-                  <Link href="/auth" className="underline cursor-pointer">
-                    {t('sign_up', 'Sign Up')}
-                  </Link>
-                </p>
+                {canRegister && (
+                  <p className="mt-4 text-sm">
+                    {t('don_t_have_an_account', "Don't Have An Account?")}&nbsp;
+                    <Link href="/auth" className="underline cursor-pointer">
+                      {t('sign_up', 'Sign Up')}
+                    </Link>
+                  </p>
+                )}
                 <p className="mt-4 text-sm">
                   <Link
                     href="/auth/forgot"
