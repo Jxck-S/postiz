@@ -63,6 +63,7 @@ const ALWAYS_READY = [
   'moltbook',
   'nostr',
   'skool',
+  'truthsocial',
   'wordpress',
 ];
 
