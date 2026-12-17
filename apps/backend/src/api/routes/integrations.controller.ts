@@ -1,5 +1,6 @@
 import dayjs from 'dayjs';
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -273,6 +274,14 @@ export class IntegrationsController {
     const integrationProvider = this._integrationManager.getSocialIntegration(
       migrateTo || integration
     );
+
+    const { configured, missingEnv } =
+      this._integrationManager.getConfiguration(integrationProvider);
+    if (!configured) {
+      throw new BadRequestException(
+        `${integrationProvider.name} is not configured on this server, missing: ${missingEnv.join(', ')}`
+      );
+    }
 
     if (integrationProvider.externalUrl && !externalUrl) {
       throw new Error('Missing external url');
