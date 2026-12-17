@@ -261,6 +261,7 @@ export interface SocialProvider
       validation: string;
       type: 'text' | 'password';
       hint?: string;
+      optional?: boolean; // the field may be left empty
     }[]
   >;
   name: string;
