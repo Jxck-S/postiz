@@ -14,15 +14,22 @@ import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 import { setHeartbeatDetails } from '@gitroom/nestjs-libraries/temporal/temporal.heartbeat';
 import { Integration } from '@prisma/client';
-import { createHash, randomUUID } from 'crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  randomBytes,
+  randomUUID,
+} from 'crypto';
 import dayjs from 'dayjs';
 import { TOTP, Secret } from 'otpauth';
 
 const DEFAULT_BASE_URL = 'https://truthsocial.com';
-// The web client's own identity. Cloudflare Bot Management scores a client by
-// its headers, so the default looks like the browser the web app runs in.
+// An honest identity by default, as truthsocial-py does; an operator who wants
+// something else sets TRUTHSOCIAL_USER_AGENT.
 const DEFAULT_USER_AGENT =
-  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+  'Postiz (+https://github.com/gitroomhq/postiz-app)';
 const SCOPE = 'read write follow push';
 const OOB_REDIRECT_URI = 'urn:ietf:wg:oauth:2.0:oob';
 
@@ -50,8 +57,10 @@ const OAUTH_PAIR =
 
 type AppCredentials = { clientId: string; clientSecret: string };
 
-// What travels inside the (encrypted at rest) refresh token column: enough to
-// renew the session without the user. `at` is the access token last issued,
+// What travels inside the refresh token column: enough to renew the session
+// without the user. It holds the password, so it is always stored encrypted
+// (AES-256-GCM, random IV, key derived from JWT_SECRET), whether or not
+// ENCRYPTION_PROVIDER encrypts the column as well. `at` is the access token last issued,
 // kept so a refresh blocked by the edge can hand back a still-valid token.
 type StoredSession = {
   v: 1;
@@ -110,6 +119,39 @@ const MAX_JARS = 500;
 let memoryCredentials: { value: AppCredentials; expires: number } | undefined;
 
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
+// keyed with the server secret, so a value read from Redis cannot be checked
+// against guessed passwords offline
+const SESSION_PREFIX = 'tsv1:';
+const sessionKey = () =>
+  createHash('sha256')
+    .update(`postiz-truthsocial-session:${process.env.JWT_SECRET || ''}`)
+    .digest();
+const sealSession = (plain: string) => {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', sessionKey(), iv);
+  const data = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  return (
+    SESSION_PREFIX +
+    Buffer.concat([iv, data, cipher.getAuthTag()]).toString('base64')
+  );
+};
+const openSession = (sealed: string) => {
+  const raw = Buffer.from(sealed.slice(SESSION_PREFIX.length), 'base64');
+  const decipher = createDecipheriv(
+    'aes-256-gcm',
+    sessionKey(),
+    raw.subarray(0, 12)
+  );
+  decipher.setAuthTag(raw.subarray(raw.length - 16));
+  return Buffer.concat([
+    decipher.update(raw.subarray(12, raw.length - 16)),
+    decipher.final(),
+  ]).toString('utf8');
+};
+const keyedHash = (value: string) =>
+  createHmac('sha256', process.env.JWT_SECRET || 'postiz-truthsocial')
+    .update(value)
+    .digest('hex');
 
 export class TruthSocialProvider
   extends SocialAbstract
@@ -237,7 +279,8 @@ export class TruthSocialProvider
       };
     }
 
-    if (status >= 500 && status !== 500) {
+    if (status >= 500) {
+      // safe to repeat: every status carries an Idempotency-Key
       return {
         type: 'retry',
         value: 'Truth Social is temporarily unavailable',
@@ -661,7 +704,7 @@ export class TruthSocialProvider
       const stored = await ioRedis.get(this.challengeKey(username));
       const challenge = stored ? (JSON.parse(stored) as Challenge) : undefined;
       // only the one who started the attempt can finish it
-      return challenge && challenge.pw === sha(password)
+      return challenge && challenge.pw === keyedHash(password)
         ? challenge
         : undefined;
     } catch (err) {
@@ -798,7 +841,7 @@ export class TruthSocialProvider
         await this.saveChallenge(username, {
           kind: 'mfa',
           mfaToken,
-          pw: sha(password),
+          pw: keyedHash(password),
         });
         throw new TsError(
           'mfa',
@@ -839,7 +882,7 @@ export class TruthSocialProvider
         await this.saveChallenge(username, {
           kind: 'device',
           challengeId,
-          pw: sha(password),
+          pw: keyedHash(password),
         });
         throw new TsError(
           'device',
@@ -877,7 +920,7 @@ export class TruthSocialProvider
       id: String(account.id),
       name: account.display_name || account.username || username,
       accessToken: token.access_token,
-      refreshToken: JSON.stringify(session),
+      refreshToken: this.encodeSession(session),
       expiresIn: this.expiresIn(token),
       picture: account.avatar || '',
       username: account.username || account.acct || username,
@@ -912,9 +955,18 @@ export class TruthSocialProvider
 
   // ---------------------------------------------------------------- refresh
 
+  private encodeSession(session: StoredSession) {
+    return sealSession(JSON.stringify(session));
+  }
+
   private parseSession(refreshToken: string): StoredSession | undefined {
     try {
-      const session = JSON.parse(refreshToken);
+      // only sealed sessions are accepted: a plain one would mean a password
+      // stored in the clear
+      if (!refreshToken?.startsWith(SESSION_PREFIX)) {
+        return undefined;
+      }
+      const session = JSON.parse(openSession(refreshToken));
       return session?.v === 1 && session.u && session.p && session.sid
         ? session
         : undefined;
@@ -988,7 +1040,7 @@ export class TruthSocialProvider
         id: String(account.id),
         name: account.display_name || account.username,
         accessToken: token.access_token,
-        refreshToken: JSON.stringify(updated),
+        refreshToken: this.encodeSession(updated),
         expiresIn: this.expiresIn(token),
         picture: account.avatar || '',
         username: account.username || account.acct,

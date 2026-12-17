@@ -153,9 +153,12 @@ describe('TruthSocialProvider', () => {
       expect(calls.every((c) => c.headers['X-Truth-Session-Id'] === sid)).toBe(
         true
       );
-      expect(login.headers['User-Agent']).toMatch(/Mozilla/);
+      expect(login.headers['User-Agent']).toMatch(/^Postiz /);
 
-      const stored = JSON.parse((result as any).refreshToken);
+      // the stored session holds the password, so it must never be readable
+      expect((result as any).refreshToken).toMatch(/^tsv1:/);
+      expect((result as any).refreshToken).not.toContain('pw');
+      const stored = provider.parseSession((result as any).refreshToken);
       expect(stored).toMatchObject({
         sid,
         u: 'me',
@@ -292,7 +295,7 @@ describe('TruthSocialProvider', () => {
           totpSecret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
         });
         expect(callsTo('/oauth/mfa/challenge')[0].body.code).toBe('287082');
-        expect(JSON.parse((result as any).refreshToken).t).toBe(
+        expect(provider.parseSession((result as any).refreshToken).t).toBe(
           'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
         );
       });
@@ -390,7 +393,7 @@ describe('TruthSocialProvider', () => {
 
   describe('refreshToken', () => {
     const session = (extra: object = {}) =>
-      JSON.stringify({
+      provider.encodeSession({
         v: 1,
         sid: 'sid-1',
         u: 'me',
@@ -425,7 +428,7 @@ describe('TruthSocialProvider', () => {
         expiresIn: 7200,
         id: '108',
       });
-      expect(JSON.parse(result.refreshToken!)).toMatchObject({
+      expect(provider.parseSession(result.refreshToken!)).toMatchObject({
         rt: 'rt-2',
         at: 'new-access',
         u: 'me',
@@ -534,8 +537,53 @@ describe('TruthSocialProvider', () => {
     });
   });
 
+  describe('stored session', () => {
+    it('refuses a session stored in the clear or tampered with', async () => {
+      const plain = JSON.stringify({ v: 1, sid: 's', u: 'me', p: 'pw' });
+      expect(provider.parseSession(plain)).toBeUndefined();
+      const sealed: string = provider.encodeSession({
+        v: 1,
+        sid: 's',
+        u: 'me',
+        p: 'pw',
+      });
+      const bytes = Buffer.from(sealed.slice(5), 'base64');
+      bytes[14] ^= 1;
+      expect(
+        provider.parseSession('tsv1:' + bytes.toString('base64'))
+      ).toBeUndefined();
+      const err = await provider.refreshToken(plain).catch((e: any) => e);
+      expect(err.humanNeeded).toBe(true);
+    });
+
+    it('cannot be opened with another server secret', () => {
+      const sealed = provider.encodeSession({ v: 1, sid: 's', u: 'me', p: 'pw' });
+      process.env.JWT_SECRET = 'another-secret';
+      expect(provider.parseSession(sealed)).toBeUndefined();
+    });
+
+    it('keeps only a keyed hash of the password with a pending challenge', async () => {
+      routes.push((c) =>
+        c.path === '/oauth/v2/token'
+          ? json(403, { error: 'mfa_required', mfa_token: 'mfa-1' })
+          : undefined
+      );
+      await connect({ username: 'me', password: 'pw' });
+      const raw: string = await redis.get(provider.challengeKey('me'));
+      expect(raw).toContain('mfa-1');
+      const sha = require('crypto')
+        .createHash('sha256')
+        .update('pw')
+        .digest('hex');
+      expect(raw).not.toContain(sha);
+      expect(JSON.parse(raw).pw).toMatch(/^[0-9a-f]{64}$/);
+    });
+  });
+
   describe('error classification', () => {
     it('keeps the edge, auth failures and rate limits apart', () => {
+      expect(provider.handleErrors('{"error":"boom"}', 500)?.type).toBe('retry');
+      expect(provider.handleErrors('', 502)?.type).toBe('retry');
       expect(provider.handleErrors('{}', 403)?.type).toBe('retry');
       expect(provider.handleErrors('<html>blocked</html>', 403)?.type).toBe(
         'retry'
@@ -556,8 +604,15 @@ describe('TruthSocialProvider', () => {
     const integration: any = {
       id: 'int-1',
       profile: 'realuser',
-      refreshToken: JSON.stringify({ v: 1, sid: 'sid-9', u: 'me', p: 'pw' }),
     };
+    beforeEach(() => {
+      integration.refreshToken = provider.encodeSession({
+        v: 1,
+        sid: 'sid-9',
+        u: 'me',
+        p: 'pw',
+      });
+    });
 
     it('posts text with an idempotency key and returns the release url', async () => {
       routes.push((c) =>
