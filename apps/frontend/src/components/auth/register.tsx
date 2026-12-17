@@ -100,8 +100,8 @@ export function RegisterAfter({
     isGeneral,
     genericOauth,
     neynarClientId,
-    appleClientId,
     billingEnabled,
+    authProviders,
   } = useVariables();
   const [loading, setLoading] = useState(false);
   const router = useRouter();
@@ -113,6 +113,18 @@ export function RegisterAfter({
   const isAfterProvider = useMemo(() => {
     return !!token && !!provider;
   }, [token, provider]);
+  const configured = (name: string) => !!authProviders?.includes(name);
+  const showFarcaster = configured('FARCASTER') && !!neynarClientId?.trim();
+  const showMainProvider = !isGeneral
+    ? configured('GITHUB')
+    : genericOauth
+    ? configured('GENERIC')
+    : configured('GOOGLE');
+  // no button at all: no "continue with" title and no "or" divider either
+  const hasProviders =
+    showMainProvider ||
+    (isGeneral && (configured('APPLE') || showFarcaster || billingEnabled));
+  const showProviders = hasProviders && !isAfterProvider;
   const resolver = useMemo(() => {
     return classValidatorResolver(CreateOrgUserDto);
   }, []);
@@ -173,26 +185,30 @@ export function RegisterAfter({
               {t('sign_up', 'Sign Up')}
             </h1>
           </div>
-          <div className="text-[14px] mt-[32px] mb-[12px]">
-            {t('continue_with', 'Continue With')}
-          </div>
-          <div className="flex flex-col text-[14px]">
-            {!isAfterProvider &&
+          {hasProviders && (
+            <div className="text-[14px] mt-[32px] mb-[12px]">
+              {t('continue_with', 'Continue With')}
+            </div>
+          )}
+          <div
+            className={clsx(
+              'flex flex-col text-[14px]',
+              !hasProviders && 'mt-[32px]'
+            )}
+          >
+            {showProviders &&
               (!isGeneral ? (
                 <GithubProvider />
               ) : (
                 <div className="gap-[8px] flex">
-                  {genericOauth && isGeneral ? (
-                    <OauthProvider />
-                  ) : (
-                    <GoogleProvider />
-                  )}
-                  {!!appleClientId && <AppleProvider />}
-                  {!!neynarClientId && <FarcasterProvider />}
+                  {showMainProvider &&
+                    (genericOauth ? <OauthProvider /> : <GoogleProvider />)}
+                  {configured('APPLE') && <AppleProvider />}
+                  {showFarcaster && <FarcasterProvider />}
                   {billingEnabled && <WalletProvider />}
                 </div>
               ))}
-            {!isAfterProvider && (
+            {showProviders && (
               <div className="h-[20px] mb-[24px] mt-[24px] relative">
                 <div className="absolute w-full h-[1px] bg-fifth top-[50%] -translate-y-[50%]" />
                 <div

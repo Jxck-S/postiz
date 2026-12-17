@@ -27,6 +27,8 @@ interface VariableContextInterface {
   telegramBotName: string;
   neynarClientId: string;
   appleClientId: string;
+  // the "continue with" sign-ins whose settings are set on the server
+  authProviders?: string[];
   isSecured: boolean;
   disableImageCompression: boolean;
   disableXAnalytics: boolean;
@@ -68,6 +70,7 @@ const VariableContext = createContext({
   linkedinPixelEvents: '',
   neynarClientId: '',
   appleClientId: '',
+  authProviders: [],
   disableImageCompression: false,
   disableXAnalytics: false,
   language: '',
