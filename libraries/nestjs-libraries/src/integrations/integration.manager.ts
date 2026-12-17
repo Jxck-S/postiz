@@ -128,6 +128,28 @@ export class IntegrationManager {
       .map(([from]) => from);
   }
 
+  // A variable counts as set only when it holds something besides whitespace
+  getConfiguration(provider: SocialProvider): {
+    configured: boolean;
+    missingEnv: string[];
+  } {
+    const groups = provider.requiredEnv?.() || [];
+    const missing = groups.map((group) =>
+      group.filter((name) => !(process.env[name] || '').trim())
+    );
+    if (!missing.length || missing.some((group) => !group.length)) {
+      return { configured: true, missingEnv: [] };
+    }
+
+    // The closest alternative to being complete is the one to finish
+    return {
+      configured: false,
+      missingEnv: missing.reduce((best, group) =>
+        group.length < best.length ? group : best
+      ),
+    };
+  }
+
   async getAllIntegrations() {
     return {
       social: await Promise.all(
@@ -135,6 +157,10 @@ export class IntegrationManager {
           .filter((p) => !this.isHiddenProvider(p.identifier))
           .map(async (p) => ({
             name: p.name,
+            ...this.getConfiguration(p),
+            ...(p.docsSlug
+              ? { docsUrl: `https://docs.postiz.com/providers/${p.docsSlug}` }
+              : {}),
             identifier: p.identifier,
             toolTip: p.toolTip,
             editor: p.editor,

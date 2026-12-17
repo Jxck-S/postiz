@@ -69,6 +69,10 @@ const AI_VIDEO_WAIT = 7 * 60 * 1000;
 )
 export class FacebookProvider extends SocialAbstract implements SocialProvider {
   identifier = 'facebook';
+  requiredEnv() {
+    return [['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET']];
+  }
+  docsSlug = 'facebook';
   name = 'Facebook Page';
   isBetweenSteps = true;
   multiAdd = true;

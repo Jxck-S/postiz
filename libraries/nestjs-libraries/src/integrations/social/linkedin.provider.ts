@@ -63,6 +63,10 @@ type LinkedinPendingData = {
 )
 export class LinkedinProvider extends SocialAbstract implements SocialProvider {
   identifier = 'linkedin';
+  requiredEnv() {
+    return [['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET']];
+  }
+  docsSlug = 'linkedin';
   name = 'LinkedIn';
   oneTimeToken = true;
 

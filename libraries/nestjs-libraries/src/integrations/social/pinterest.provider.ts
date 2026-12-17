@@ -53,6 +53,10 @@ export class PinterestProvider
   implements SocialProvider
 {
   identifier = 'pinterest';
+  requiredEnv() {
+    return [['PINTEREST_CLIENT_ID', 'PINTEREST_CLIENT_SECRET']];
+  }
+  docsSlug = 'pinterest';
   name = 'Pinterest';
   isBetweenSteps = false;
   scopes = [

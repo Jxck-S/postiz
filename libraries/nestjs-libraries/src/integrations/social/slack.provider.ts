@@ -19,6 +19,10 @@ import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 export class SlackProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 10; // Slack limits are per workspace
   identifier = 'slack';
+  requiredEnv() {
+    return [['SLACK_ID', 'SLACK_SECRET']];
+  }
+  docsSlug = 'slack';
   name = 'Slack';
   isBetweenSteps = false;
   editor = 'normal' as const;

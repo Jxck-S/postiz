@@ -42,6 +42,16 @@ const clientAndGmb = () => {
 export class GmbProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 3;
   identifier = 'gmb';
+  // Each of the id and the secret falls back to its YOUTUBE_* twin independently
+  requiredEnv() {
+    return [
+      ['GOOGLE_GMB_CLIENT_ID', 'GOOGLE_GMB_CLIENT_SECRET'],
+      ['YOUTUBE_CLIENT_ID', 'YOUTUBE_CLIENT_SECRET'],
+      ['GOOGLE_GMB_CLIENT_ID', 'YOUTUBE_CLIENT_SECRET'],
+      ['YOUTUBE_CLIENT_ID', 'GOOGLE_GMB_CLIENT_SECRET'],
+    ];
+  }
+  docsSlug = 'google-my-business';
   name = 'Google My Business';
   isBetweenSteps = true;
   multiAdd = true;
