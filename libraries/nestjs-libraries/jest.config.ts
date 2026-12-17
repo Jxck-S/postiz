@@ -1,29 +1,20 @@
 export default {
   displayName: 'nestjs-libraries',
+  preset: 'ts-jest',
   testEnvironment: 'node',
-  rootDir: '../..',
-  roots: ['<rootDir>/libraries/nestjs-libraries/src'],
-  testMatch: ['**/*.spec.ts'],
+  testMatch: ['<rootDir>/src/**/*.spec.ts'],
   transform: {
-    '^.+\\.tsx?$': [
+    // nostr-tools depends on ESM-only @noble/@scure packages
+    '^.+\\.(t|j)s$': [
       'ts-jest',
-      {
-        isolatedModules: true,
-        tsconfig: {
-          module: 'commonjs',
-          esModuleInterop: true,
-          experimentalDecorators: true,
-          emitDecoratorMetadata: true,
-        },
-      },
+      { tsconfig: '<rootDir>/tsconfig.spec.json', diagnostics: false },
     ],
   },
+  transformIgnorePatterns: ['node_modules/(?!.*(@noble|@scure))'],
   moduleNameMapper: {
-    '^@gitroom/nestjs-libraries/(.*)$':
-      '<rootDir>/libraries/nestjs-libraries/src/$1',
-    '^@gitroom/helpers/(.*)$': '<rootDir>/libraries/helpers/src/$1',
-    '^@gitroom/react/(.*)$':
-      '<rootDir>/libraries/react-shared-libraries/src/$1',
-    '^@gitroom/backend/(.*)$': '<rootDir>/apps/backend/src/$1',
+    '^@gitroom/nestjs-libraries/(.*)$': '<rootDir>/src/$1',
+    '^@gitroom/helpers/(.*)$': '<rootDir>/../helpers/src/$1',
+    '^@gitroom/react/(.*)$': '<rootDir>/../react-shared-libraries/src/$1',
+    '^@gitroom/backend/(.*)$': '<rootDir>/../../apps/backend/src/$1',
   },
 };
