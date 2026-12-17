@@ -26,6 +26,7 @@ export class LinkedinPageProvider
   implements SocialProvider
 {
   override identifier = 'linkedin-page';
+  override docsSlug = 'linkedin-page';
   override name = 'LinkedIn Page';
   override isBetweenSteps = true;
   multiAdd = true;

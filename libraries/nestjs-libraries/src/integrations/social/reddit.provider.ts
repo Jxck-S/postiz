@@ -58,6 +58,10 @@ type RedditPendingData = {
 export class RedditProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 1; // Reddit has strict rate limits (1 request per second)
   identifier = 'reddit';
+  requiredEnv() {
+    return [['REDDIT_CLIENT_ID', 'REDDIT_CLIENT_SECRET']];
+  }
+  docsSlug = 'reddit';
   name = 'Reddit';
   isBetweenSteps = false;
   scopes = ['read', 'identity', 'submit', 'flair'];

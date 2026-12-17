@@ -16,6 +16,10 @@ import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/s
 
 export class MeweProvider extends SocialAbstract implements SocialProvider {
   identifier = 'mewe';
+  requiredEnv() {
+    return [['MEWE_APP_ID', 'MEWE_API_KEY']];
+  }
+  docsSlug = 'mewe';
   name = 'MeWe';
   isBetweenSteps = false;
   scopes = [] as string[];

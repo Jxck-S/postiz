@@ -38,6 +38,9 @@ export class TiktokBusinessProvider
   implements SocialProvider
 {
   identifier = 'tiktok-business';
+  requiredEnv() {
+    return [['TIKTOK_BUSINESS_CLIENT_ID', 'TIKTOK_BUSINESS_CLIENT_SECRET']];
+  }
   name = 'TikTok';
   isBetweenSteps = false;
   convertToJPEG = true;
