@@ -954,6 +954,10 @@
   "connect_link_secured_by": "Protegido por",
   "connect_link_expired": "Este link não é mais válido",
   "connect_link_expired_description": "Os links de conexão funcionam por uma hora. Peça um novo a quem enviou este para você.",
+  "connect_confirm_title": "Conectar seu {{platform}} ao espaço de trabalho do Postiz \"{{workspace}}\"?",
+  "connect_confirm_trust": "Continue apenas se você mesmo iniciou esta conexão ou se confia em quem enviou o link",
+  "connect_confirm_workspace": "Quem gerencia o espaço de trabalho \"{{workspace}}\" poderá agendar e publicar posts a partir da sua conta do {{platform}}",
+  "connect_confirm_continue": "Sim, conectar minha conta",
   "label_made_with_ai": "Feito com IA",
   "label_paid_partnership": "Parceria paga",
   "youtube_made_with_ai": "Feito com IA (conteúdo alterado ou sintético realista)",
@@ -1177,5 +1181,6 @@
   "account_deleted": "Sua conta foi excluída.",
   "could_not_delete_account": "Não foi possível excluir sua conta",
   "go_to_dashboard": "Ir para o painel",
-  "account_already_deleted": "Esta conta já foi excluída."
+  "account_already_deleted": "Esta conta já foi excluída.",
+  "reconnect_to_fix_note": "Para corrigir isso nas próximas publicações, é necessário reconectar o canal. Clique neste ícone para reconectá-lo."
 }

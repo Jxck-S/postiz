@@ -15,6 +15,8 @@ import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
+import { isDisposableEmailDomain } from 'disposable-email-domains-js';
+import { isFakeDomain } from 'fakefilter';
 
 @Injectable()
 export class AuthService {
@@ -26,6 +28,13 @@ export class AuthService {
     private _attributionService: AttributionService,
     private _trackService: TrackService
   ) {}
+
+  // both packages ship their list and match subdomains of a listed domain
+  private isDisposableEmail(email: string) {
+    const domain = email.split('@').pop();
+    return isDisposableEmailDomain(domain) || !!isFakeDomain(domain);
+  }
+
   async canRegister(provider: string) {
     if (
       process.env.DISABLE_REGISTRATION !== 'true' ||
@@ -51,6 +60,12 @@ export class AuthService {
       }
       if (body instanceof CreateOrgUserDto) {
         body.email = body.email.toLowerCase();
+        if (
+          process.env.DISALLOW_DISPOSABLE_EMAILS === 'true' &&
+          this.isDisposableEmail(body.email)
+        ) {
+          throw new Error('This email domain is not allowed');
+        }
       }
       const user = await this._userService.getUserByEmail(body.email);
       if (body instanceof CreateOrgUserDto) {
@@ -193,6 +208,13 @@ export class AuthService {
     );
     if (user) {
       return user;
+    }
+
+    if (
+      process.env.DISALLOW_DISPOSABLE_EMAILS === 'true' &&
+      this.isDisposableEmail((providerUser.email || '').toLowerCase())
+    ) {
+      throw new Error('This email domain is not allowed');
     }
 
     if (!(await this.canRegister(provider))) {
@@ -432,14 +454,23 @@ export class AuthService {
   }
 
   async activate(code: string, tracking: string) {
-    const user = AuthChecker.verifyJWT(code) as {
-      id: string;
-      activated: boolean;
-      email: string;
-    };
-    if (user.id && !user.activated) {
+    let user: { id: string; activated: boolean; email: string };
+    try {
+      user = AuthChecker.verifyJWT(code) as typeof user;
+    } catch {
+      // a missing, expired or forged code: "cannot activate", not a 500
+      return false;
+    }
+
+    if (
+      user &&
+      typeof user === 'object' &&
+      typeof user.id === 'string' &&
+      typeof user.email === 'string' &&
+      !user.activated
+    ) {
       const getUserAgain = await this._userService.getUserByEmail(user.email);
-      if (getUserAgain.activated) {
+      if (!getUserAgain || getUserAgain.activated) {
         return false;
       }
       await this._userService.activateUser(user.id);
@@ -487,11 +518,12 @@ export class AuthService {
     stateCookie?: string,
     addToOrg?: boolean | { orgId: string; role: 'USER' | 'ADMIN'; id: string }
   ) {
-    // the mobile app passes redirect_uri and keeps no cookies, the web flow
-    // never passes it, so the state nonce is only enforced for the web flow
+    // the mobile app keeps no cookies and passes the backend's mobile callback
+    // as redirect_uri, the web flow never passes one, so the state nonce is
+    // enforced for everything but that callback
     if (
       !process.env.NOT_SECURED &&
-      !redirectUri &&
+      !redirectUri?.endsWith('/auth/oauth-mobile-callback') &&
       (!state || state !== stateCookie)
     ) {
       throw new Error('Invalid state');
