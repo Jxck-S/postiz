@@ -957,6 +957,10 @@
   "connect_link_secured_by": "Secured by",
   "connect_link_expired": "This link is no longer valid",
   "connect_link_expired_description": "Connection links work for one hour. Ask whoever sent it to you for a new one.",
+  "connect_confirm_title": "Connect your {{platform}} to the Postiz workspace \"{{workspace}}\"?",
+  "connect_confirm_trust": "Only continue if you started this connection yourself, or you trust whoever sent you the link",
+  "connect_confirm_workspace": "Whoever manages the workspace \"{{workspace}}\" will be able to schedule and publish posts from your {{platform}} account",
+  "connect_confirm_continue": "Yes, connect my account",
   "label_made_with_ai": "Made with AI",
   "label_paid_partnership": "Paid partnership",
   "youtube_made_with_ai": "Made with AI (realistic altered or synthetic content)",
@@ -1183,5 +1187,6 @@
   "account_already_deleted": "This account has already been deleted.",
   "needs_setup": "Needs setup",
   "provider_missing_env": "Not configured on this server, missing: {{vars}}",
-  "provider_setup_guide": "Setup guide"
+  "provider_setup_guide": "Setup guide",
+  "reconnect_to_fix_note": "Reconnecting the channel is required to fix this for future posts, click this icon to reconnect."
 }

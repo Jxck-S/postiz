@@ -954,6 +954,10 @@
   "connect_link_secured_by": "Güvenliği sağlayan:",
   "connect_link_expired": "Bu bağlantı artık geçerli değil",
   "connect_link_expired_description": "Bağlantı linkleri bir saat geçerlidir. Size gönderen kişiden yenisini isteyin.",
+  "connect_confirm_title": "{{platform}} hesabınız Postiz çalışma alanı \"{{workspace}}\" ile bağlansın mı?",
+  "connect_confirm_trust": "Yalnızca bu bağlantıyı kendiniz başlattıysanız veya size bağlantıyı gönderen kişiye güveniyorsanız devam edin",
+  "connect_confirm_workspace": "\"{{workspace}}\" çalışma alanını yöneten kişi, {{platform}} hesabınızdan gönderi planlayıp yayınlayabilecek",
+  "connect_confirm_continue": "Evet, hesabımı bağla",
   "label_made_with_ai": "Yapay zeka ile oluşturuldu",
   "label_paid_partnership": "Ücretli iş birliği",
   "youtube_made_with_ai": "Yapay zeka ile oluşturuldu (gerçekçi, değiştirilmiş veya sentetik içerik)",
@@ -1177,5 +1181,6 @@
   "account_deleted": "Hesabınız silindi.",
   "could_not_delete_account": "Hesabınız silinemedi",
   "go_to_dashboard": "Kontrol paneline git",
-  "account_already_deleted": "Bu hesap zaten silindi."
+  "account_already_deleted": "Bu hesap zaten silindi.",
+  "reconnect_to_fix_note": "Gelecekteki gönderilerde bu sorunu gidermek için kanalı yeniden bağlamanız gerekiyor. Yeniden bağlamak için bu simgeye tıklayın."
 }
