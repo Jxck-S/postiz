@@ -39,7 +39,9 @@ import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorato
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import {
   fetchLinkCardMeta,
+  fetchLinkCardThumb,
   firstLinkUri,
+  LINK_CARD_THUMB_TIMEOUT_MS,
   shortenLinks,
 } from '@gitroom/nestjs-libraries/integrations/social/bluesky.card';
 
@@ -497,16 +499,9 @@ export class BlueskyProvider extends SocialAbstract implements SocialProvider {
         return {};
       }
 
-      let thumb: BlobRef | undefined;
-      if (meta.image) {
-        try {
-          const { buffer } = await reduceImageBySize(meta.image);
-          setHeartbeatDetails('bluesky: upload blob');
-          thumb = (await agent.uploadBlob(new Blob([buffer]))).data.blob;
-        } catch (err) {
-          thumb = undefined;
-        }
-      }
+      const thumb = meta.image
+        ? await this.linkCardThumb(agent, meta.image)
+        : undefined;
 
       return {
         $type: 'app.bsky.embed.external',
@@ -520,6 +515,29 @@ export class BlueskyProvider extends SocialAbstract implements SocialProvider {
     } catch (err) {
       console.log('Bluesky link card skipped:', (err as any)?.message || err);
       return {};
+    }
+  }
+
+  // Never throws: without its image, the card is still worth publishing.
+  private async linkCardThumb(
+    agent: BskyAgent,
+    image: string
+  ): Promise<BlobRef | undefined> {
+    const signal = AbortSignal.timeout(LINK_CARD_THUMB_TIMEOUT_MS);
+    try {
+      const buffer = await fetchLinkCardThumb(image, signal);
+      setHeartbeatDetails('bluesky: upload link card image');
+      const { data } = await agent.uploadBlob(buffer, {
+        encoding: 'image/jpeg',
+        signal,
+      });
+      return data.blob;
+    } catch (err) {
+      console.log(
+        'Bluesky link card image skipped:',
+        (err as any)?.message || err
+      );
+      return undefined;
     }
   }
 
