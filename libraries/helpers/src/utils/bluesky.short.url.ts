@@ -21,7 +21,11 @@ export const blueskyShortUrl = (url: string): string => {
   }
 };
 
-const LINK_REGEX = /(^|\s|\()(https?:\/\/\S+)/gim;
+// URL_REGEX of @atproto/api. It also matches bare domains, which are linked but
+// never shortened: they have to be consumed here too, or a URL right after one
+// (example.com(https://...) would be counted as a link of its own.
+const LINK_REGEX =
+  /(^|\s|\()((https?:\/\/\S+)|([a-z][a-z0-9]*(\.[a-z0-9]+)+\S*))/gim;
 
 // The link as @atproto/api's detectFacets cuts it: trailing punctuation and an
 // unbalanced closing parenthesis are not part of it.
@@ -37,7 +41,11 @@ const trimLink = (link: string): string => {
 };
 
 export const blueskyDisplayText = (text: string): string =>
-  text.replace(LINK_REGEX, (_match, lead: string, link: string) => {
+  text.replace(LINK_REGEX, (match, lead: string, link: string) => {
+    // detectFacets only takes a lowercase scheme
+    if (!link.startsWith('http')) {
+      return match;
+    }
     const url = trimLink(link);
     return lead + blueskyShortUrl(url) + link.slice(url.length);
   });
@@ -56,5 +64,30 @@ export const graphemeLength = (text: string): number => {
   return Array.from(text).length;
 };
 
-export const blueskyLength = (text: string): number =>
-  graphemeLength(blueskyDisplayText(text));
+// A post is limited to 300 graphemes and also to 3000 bytes, which text full of
+// multi-codepoint emoji reaches first, so every 10 bytes count as at least one.
+export const blueskyLength = (text: string): number => {
+  const display = blueskyDisplayText(text);
+  return Math.max(
+    graphemeLength(display),
+    Math.ceil(new TextEncoder().encode(display).length / 10)
+  );
+};
+
+// Where to cut the text so that the part before it fits in `max`.
+export const blueskySliceEnd = (text: string, max: number): number => {
+  if (blueskyLength(text) <= max) {
+    return text.length;
+  }
+  let low = 0;
+  let high = text.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (blueskyLength(text.slice(0, middle)) <= max) {
+      low = middle;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return low;
+};
