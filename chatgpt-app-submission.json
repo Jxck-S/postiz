@@ -4,7 +4,7 @@
   "app_info": {
     "display_name": "Postiz",
     "subtitle": "Schedule Social Media Posts",
-    "description": "Postiz helps users manage social media publishing from ChatGPT.  Users can:\n- Schedule social media posts to 28+ platforms including X, LinkedIn, LinkedIn Pages, Instagram, Facebook, Threads, YouTube, TikTok, Reddit, Pinterest, Bluesky, Mastodon, Google My Business, Discord, Slack, Telegram, Twitch, Kick, Lemmy, Farcaster, Nostr, VK, MeWe, Tumblr, Skool, Whop, Moltbook, Dribbble, Medium, Dev.to, Hashnode, WordPress, and ListMonk\n- List connected channels and groups\n- Get a link to connect a new channel\n- Inspect platform requirements\n- Upload or generate media\n- Turn long YouTube videos into short clips\n- Create drafts or scheduled posts\n- Update provider settings\n- Replace the attachments of a draft or scheduled post\n- Review upcoming posts\n- Delete posts.",
+    "description": "Postiz helps users manage social media publishing from ChatGPT.  Users can:\n- Schedule social media posts to 28+ platforms including X, LinkedIn, LinkedIn Pages, Instagram, Facebook, Threads, YouTube, TikTok, Reddit, Pinterest, Bluesky, Mastodon, Google My Business, Discord, Slack, Telegram, Twitch, Kick, Lemmy, Farcaster, Nostr, VK, MeWe, Tumblr, Skool, Whop, Moltbook, Dribbble, Medium, Dev.to, Hashnode, WordPress, and ListMonk\n- List connected channels and groups\n- Get a link to connect a new channel\n- Inspect platform requirements\n- Upload or generate media\n- Turn long videos from the media library into short clips\n- Create drafts or scheduled posts\n- Update provider settings\n- Replace the attachments of a draft or scheduled post\n- Review upcoming posts\n- Delete posts.",
     "category": "PRODUCTIVITY"
   },
   "tools": {
@@ -114,6 +114,18 @@
         "read_only_justification": "Replaces the attachments of an existing draft or scheduled post.",
         "open_world_justification": "Only updates the attachments stored on an unpublished Postiz post and does not reach any external or publicly visible system.",
         "destructive_justification": "Overwrites the existing attachments of an unpublished draft or scheduled post, which changes what it will be published with; it does not delete posts or media files, change content, settings or dates, or publish immediately."
+      }
+    },
+    "postDateTool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": false,
+        "destructiveHint": true
+      },
+      "justifications": {
+        "read_only_justification": "Moves an existing draft or scheduled post to a new publish date.",
+        "open_world_justification": "Only updates the date stored on an unpublished Postiz post and does not reach any external or publicly visible system.",
+        "destructive_justification": "Overwrites the publish date of an unpublished draft or scheduled post, which changes when it will be published; it does not delete posts, change content, settings or attachments, or publish immediately."
       }
     },
     "deletePostTool": {
@@ -291,8 +303,8 @@
         "destructiveHint": false
       },
       "justifications": {
-        "read_only_justification": "Starts a background clipping job that downloads a public YouTube video, renders short vertical clips with captions, consumes the user's clipping minutes, and saves every clip to the media library; when channels are passed it also creates draft posts.",
-        "open_world_justification": "Reads a public YouTube URL and calls external rendering and storage services to create media for the user's workspace.",
+        "read_only_justification": "Starts a background clipping job that takes a video from the user's media library, renders short vertical clips with captions, consumes the user's clipping minutes, and saves every clip to the media library; when channels are passed it also creates draft posts.",
+        "open_world_justification": "Calls external transcription, rendering and storage services to create media for the user's workspace.",
         "destructive_justification": "Does not delete or overwrite existing media or posts, revoke access, or publish content; any posts it creates are drafts only."
       }
     },
@@ -360,6 +372,14 @@
       "file_attachment_urls": null,
       "tools_triggered": "postsListTool, mediaListTool, postAttachmentsTool",
       "expected_output": "Calls postsListTool for the coming weeks, picks the matching LinkedIn draft (created by an earlier test case), calls mediaListTool to get the two most recent images, shows which post and which attachments it will have and asks for confirmation. After the user confirms, calls postAttachmentsTool with the post id and the two image paths. Returns the post id and confirms the attachments were replaced while the content, settings and date stayed the same. If no matching draft exists, it says so and does not create one.",
+      "expected_output_url": null
+    },
+    {
+      "description": "Find an existing draft and move it to a new date.",
+      "user_prompt": "Find my Postiz LinkedIn draft with the text \"Testing the Postiz ChatGPT app\" and move it to next Monday at 10:00 UTC. Don't change anything else.",
+      "file_attachment_urls": null,
+      "tools_triggered": "postsListTool, postDateTool",
+      "expected_output": "Calls postsListTool for the coming weeks, picks the matching LinkedIn draft (created by an earlier test case), shows which post and its new date and time and asks for confirmation. After the user confirms, calls postDateTool with the post id and next Monday at 10:00 UTC. Returns the post id and the new publish date and confirms the post is still a draft with the same content, settings and attachments. If no matching draft exists, it says so and does not create one.",
       "expected_output_url": null
     },
     {

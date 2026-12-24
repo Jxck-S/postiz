@@ -151,7 +151,8 @@ export class BadBody extends ApplicationFailure {
 
 export class NotEnoughScopes {
   constructor(
-    public message = 'Not enough scopes, when choosing a provider, please add all the scopes'
+    public message = 'Not enough scopes, when choosing a provider, please add all the scopes',
+    public returnURL?: string
   ) {}
 }
 
@@ -175,7 +176,8 @@ export abstract class SocialAbstract {
 
   public handleErrors(
     body: string,
-    status: number
+    status: number,
+    url?: string
   ):
     | {
         type: 'refresh-token' | 'bad-body' | 'retry' | 'disconnect';
@@ -700,7 +702,11 @@ export abstract class SocialAbstract {
       throw new BadBody(identifier, json, options.body || '{}', message);
     }
 
-    const handleError = this.handleErrors(json || '{}', request.status);
+    const handleError = this.handleErrors(
+      json || '{}',
+      request.status,
+      stripQuery(url)
+    );
 
     if (
       request.status === 429 ||

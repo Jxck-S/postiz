@@ -43,9 +43,12 @@ export class PostsListTool implements AgentToolInterface {
       },
       description: `
 List the organization's posts scheduled to be published between two dates (the same data as the "List Posts" API endpoint).
-Returns every post in the window whatever its state (scheduled, draft, published, errored).
-"startDate" and "endDate" are required (UTC) - to list all upcoming posts, pass a wide window (for example from now to a year ahead).
+Returns the posts in the window whatever their state (scheduled, draft, published, errored), ordered by publish date.
+"startDate" and "endDate" are required (UTC) - prefer a narrow window (days or weeks) over a wide one.
+Results are paged, 50 posts per page: "total" is the number of posts in the window and "hasMore" tells if there are more pages - to get the next page, call again with the same parameters and "page" + 1 (the first page is 0).
+Each call's posts widget shows only the posts of that call's page, so when you fetch several pages never say that a widget shows all of them.
 Each item has an "id", its publish date, state, error (for errored posts), note (for published posts the user should know something about), content, channel and current provider settings.
+Pass "includeAttachments": true to also get each post's "attachments" (media already uploaded to Postiz). Their "path", "alt", "thumbnail" and "thumbnailTimestamp" values can be passed straight to integrationSchedulePostTool as "attachments" to reuse the same media on another channel - do not re-upload them.
 `,
       inputSchema: z.object({
         startDate: z
@@ -58,6 +61,18 @@ Each item has an "id", its publish date, state, error (for errored posts), note 
           .string()
           .optional()
           .describe('Optional customer (group) id to filter the channels by'),
+        page: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe('Page number, starts at 0 (default 0)'),
+        includeAttachments: z
+          .boolean()
+          .optional()
+          .describe(
+            'Set to true to include the attachments of each post (needed to duplicate or mirror a post with its media)'
+          ),
       }),
       outputSchema: z.object({
         output: z.object({
@@ -92,8 +107,26 @@ Each item has an "id", its publish date, state, error (for errored posts), note 
                 .string()
                 .nullable()
                 .describe("The channel's profile picture URL, null when it has none"),
+              attachments: z
+                .array(
+                  z.object({
+                    id: z.string().optional(),
+                    path: z.string(),
+                    alt: z.string().optional(),
+                    thumbnail: z.string().optional(),
+                    thumbnailTimestamp: z.number().optional(),
+                  })
+                )
+                .optional()
+                .describe(
+                  'Only present when "includeAttachments" is true - pass the "path", "alt", "thumbnail" and "thumbnailTimestamp" values to integrationSchedulePostTool to reuse the media'
+                ),
             })
           ),
+          total: z.number().describe('Number of posts in the window'),
+          page: z.number(),
+          limit: z.number().describe('Posts per page'),
+          hasMore: z.boolean().describe('True if there are more pages'),
         }),
       }),
       execute: async (inputData, context) => {
@@ -102,15 +135,22 @@ Each item has an "id", its publish date, state, error (for errored posts), note 
           (context?.requestContext as any)?.get('organization') as string
         ).id;
 
-        const posts = await this._postsService.getPosts(organizationId, {
-          startDate: inputData.startDate,
-          endDate: inputData.endDate,
-          customer: inputData.customer,
-        } as any);
+        const { posts, total, page, limit, hasMore } =
+          await this._postsService.getPostsPage(
+            organizationId,
+            {
+              startDate: inputData.startDate,
+              endDate: inputData.endDate,
+              customer: inputData.customer,
+              page: inputData.page || 0,
+              includeAttachments: inputData.includeAttachments,
+            } as any,
+            50
+          );
 
         return {
           output: {
-            posts: (posts || []).map((p: any) => ({
+            posts: posts.map((p: any) => ({
               id: p.id,
               publishDate: dayjs(p.publishDate)
                 .utc()
@@ -125,7 +165,12 @@ Each item has an "id", its publish date, state, error (for errored posts), note 
               platform: p.integration?.providerIdentifier,
               integrationName: p.integration?.name,
               integrationPicture: p.integration?.picture || null,
+              attachments: p.attachments,
             })),
+            total,
+            page,
+            limit,
+            hasMore,
           },
         };
       },
